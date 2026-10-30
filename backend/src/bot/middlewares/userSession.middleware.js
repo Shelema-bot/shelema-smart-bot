@@ -36,6 +36,7 @@ const userSessionMiddleware = async (ctx, next) => {
           firstName,
           lastName,
           role: isOwnerAdmin ? 'admin' : 'user',
+          isAdmin: Boolean(isOwnerAdmin),
           language: ['om', 'am'].includes(ctx.from.language_code) ? ctx.from.language_code : 'en',
         });
         console.log(`✨ [Telegram] Registered new user: ${user.fullName} (@${user.username || user.telegramId})`);
@@ -61,8 +62,9 @@ const userSessionMiddleware = async (ctx, next) => {
         user.lastName = lastName;
         hasChanged = true;
       }
-      if (isOwnerAdmin && user.role !== 'admin') {
+      if (isOwnerAdmin && (user.role !== 'admin' || !user.isAdmin)) {
         user.role = 'admin';
+        user.isAdmin = true;
         hasChanged = true;
         console.log(`👑 [Telegram] Promoted user @${username || telegramId} to ADMIN`);
       }

@@ -52,6 +52,7 @@ const educationHandler = async (ctx) => {
     ],
     [
       Markup.button.callback('🤖 Ask AI Tutor', 'edu_tutor_info'),
+      Markup.button.callback('📊 Check Exam Result', 'menu_result'),
     ],
   ]);
 
@@ -580,6 +581,12 @@ const educationCallbackHandler = async (ctx) => {
   if (data === 'edu_menu') {
     await ctx.answerCbQuery();
     return educationHandler(ctx);
+  }
+
+  if (data === 'edu_result') {
+    await ctx.answerCbQuery();
+    const { checkResultPromptHandler } = require('./result.handler');
+    return checkResultPromptHandler(ctx);
   }
 
   if (data === 'edu_unis') {

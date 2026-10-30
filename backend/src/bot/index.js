@@ -36,6 +36,27 @@ const {
   supportCancelHandler,
   adminReplyCommandHandler,
 } = require('./handlers/messaging.handler');
+const {
+  formCallbackHandler,
+  formTextHandler,
+} = require('./handlers/form.handler');
+const {
+  adminPanelHandler,
+  createFormCommandHandler,
+  statsCommandHandler,
+  promoteCommandHandler,
+  adminActionHandler,
+} = require('./handlers/admin.handler');
+const {
+  checkResultPromptHandler,
+  resultCancelHandler,
+  resultQueryTextHandler,
+} = require('./handlers/result.handler');
+const {
+  footballMenuHandler,
+  leagueLiveMatchesHandler,
+  footballCallbackHandler,
+} = require('./handlers/football.handler');
 
 let bot = null;
 
@@ -74,13 +95,32 @@ const initBot = async () => {
     bot.command('message', supportCommandHandler);
     bot.command('adminreply', adminReplyCommandHandler);
     bot.command('cancel', async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_result_query') {
+        return resultCancelHandler(ctx);
+      }
+      if (ctx.session?.step === 'filling_form') {
+        delete ctx.session.step;
+        delete ctx.session.formState;
+        return ctx.reply('❌ Form filling cancelled.');
+      }
       if (ctx.session?.step === 'awaiting_support_message') {
         return supportCancelHandler(ctx);
       }
       return next();
     });
 
-    // 5. Ethiopian University CS Education Center Commands
+    // 5. Restricted Administrator Commands
+    bot.command('admin', adminPanelHandler);
+    bot.command('createform', createFormCommandHandler);
+    bot.command('stats', statsCommandHandler);
+    bot.command('promote', promoteCommandHandler);
+
+    // 6. Student Academic Results Commands
+    bot.command('result', checkResultPromptHandler);
+    bot.command('results', checkResultPromptHandler);
+    bot.command('checkresult', checkResultPromptHandler);
+
+    // 7. Ethiopian University CS Education Center Commands
     bot.command('education', educationHandler);
     bot.command('universities', universitiesHandler);
     bot.command('courses', coursesHandler);
@@ -89,22 +129,41 @@ const initBot = async () => {
     bot.command('projects', projectsHandler);
     bot.command('tutor', tutorHandler);
 
-    // 6. Explicit & Inline Keyboard Action Callbacks
+    // 8. Football Center Commands
+    bot.command('football', footballMenuHandler);
+    bot.command('scores', footballMenuHandler);
+    bot.command('standings', footballMenuHandler);
+    bot.command('fixtures', footballMenuHandler);
+    bot.command('live', (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
+
+    // 9. Explicit & Inline Keyboard Action Callbacks
     bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
     bot.action(['register', 'auth_register', 'menu_register'], registerHandler);
     bot.action(['logout', 'auth_logout'], logoutHandler);
     bot.action(['support', 'direct_support', 'menu_support', 'support_start'], supportCommandHandler);
     bot.action('support_cancel', supportCancelHandler);
+    bot.action(['result', 'menu_result', 'check_result', 'edu_result'], checkResultPromptHandler);
+    bot.action('result_cancel', resultCancelHandler);
+    bot.action(['football', 'menu_football', 'fb_menu'], footballMenuHandler);
+    bot.action(['live', 'fb_live', 'fb_live_all'], (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
+    bot.action(/^fb_/, footballCallbackHandler);
+    bot.action(/^form_/, formCallbackHandler);
+    bot.action(/^admin_/, adminActionHandler);
     bot.action(/^menu_/, menuActionHandler);
     bot.action(/^auth_/, authActionHandler);
     bot.action(/^lang_(om|am|en)$/, languageCallbackHandler);
     bot.action(/^edu_/, educationCallbackHandler);
 
-    // 7. Button Text & Reply Keyboard Matchers
+    // 10. Button Text & Reply Keyboard Matchers
     bot.hears(/^(🔐\s*)?dashboard\s*login$/i, loginHandler);
     bot.hears(/^(🔐\s*)?login$/i, loginHandler);
     bot.hears(/^(📝\s*)?register(\s*account)?$/i, registerHandler);
     bot.hears(/^(💬\s*)?(direct\s*)?support$/i, supportCommandHandler);
+    bot.hears(/^(📊\s*|🎓\s*)?(check\s*)?results?$/i, checkResultPromptHandler);
+    bot.hears(/^(⚽\s*)?football(\s*center)?$/i, footballMenuHandler);
+    bot.hears(/^(🔴\s*)?live(\s*(matches|scores?))?$/i, (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
+    bot.hears(/^(⚽\s*)?(live\s*)?scores?$/i, (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
+    bot.hears(/^(📊\s*)?standings?$/i, footballMenuHandler);
     bot.hears(/^(🎓\s*)?(cs\s*)?education(\s*center)?$/i, educationHandler);
     bot.hears(/^(📋\s*)?(dynamic\s*)?forms?$/i, formsHandler);
     bot.hears(/^(👤\s*)?(my\s*)?profile$/i, profileHandler);
@@ -113,14 +172,52 @@ const initBot = async () => {
     bot.hears(/^(📖\s*)?help(\s*guide)?$/i, helpHandler);
     bot.hears(/^(🔗\s*)?social(\s*links)?$/i, socialHandler);
     bot.hears(/^(❌\s*)?cancel$/i, async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_result_query') {
+        return resultCancelHandler(ctx);
+      }
+      if (ctx.session?.step === 'filling_form') {
+        delete ctx.session.step;
+        delete ctx.session.formState;
+        return ctx.reply('❌ Form filling cancelled.');
+      }
       if (ctx.session?.step === 'awaiting_support_message') {
         return supportCancelHandler(ctx);
       }
       return next();
     });
 
-    // 8. Support Input & Interactive Conversational Text Handler
+    // 10. Interactive Conversational Text Handler (Results, Dynamic Forms & Support Inquiries)
     bot.on('text', async (ctx, next) => {
+      // Priority 1: Student Academic Result Inquiry
+      if (ctx.session?.step === 'awaiting_result_query') {
+        const text = ctx.message?.text?.trim() || '';
+        if (text.startsWith('/')) {
+          if (text === '/cancel') {
+            return resultCancelHandler(ctx);
+          }
+          delete ctx.session.step;
+          return next();
+        }
+        return resultQueryTextHandler(ctx);
+      }
+
+      // Priority 2: Interactive Dynamic Form Filling
+      if (ctx.session?.step === 'filling_form') {
+        const text = ctx.message?.text?.trim() || '';
+        if (text.startsWith('/')) {
+          if (text === '/cancel') {
+            delete ctx.session.step;
+            delete ctx.session.formState;
+            return ctx.reply('❌ Form filling cancelled.');
+          }
+          delete ctx.session.step;
+          delete ctx.session.formState;
+          return next();
+        }
+        return formTextHandler(ctx);
+      }
+
+      // Priority 3: Direct Support Inquiries
       if (ctx.session?.step === 'awaiting_support_message') {
         const text = ctx.message?.text?.trim() || '';
         if (text.startsWith('/')) {
@@ -132,10 +229,11 @@ const initBot = async () => {
         }
         return supportTextHandler(ctx);
       }
+
       return next();
     });
 
-    // 9. Catch-all for unhandled callback queries to guarantee buttons never spin/hang
+    // 10. Catch-all for unhandled callback queries to guarantee buttons never spin/hang
     bot.on('callback_query', async (ctx, next) => {
       try {
         await ctx.answerCbQuery();

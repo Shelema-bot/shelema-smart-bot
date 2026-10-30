@@ -35,6 +35,11 @@ const userSchema = new mongoose.Schema(
       default: 'user',
       index: true,
     },
+    isAdmin: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     favouriteClub: {
       type: String,
       default: '',
@@ -81,14 +86,18 @@ userSchema.virtual('fullName').get(function () {
   return [this.firstName, this.lastName].filter(Boolean).join(' ') || this.username || 'Telegram User';
 });
 
-// Method to check if user has admin privileges
-userSchema.methods.isAdmin = function () {
-  return this.role === 'admin';
-};
+// Sync isAdmin boolean with role before save
+userSchema.pre('save', function () {
+  if (this.role === 'admin') {
+    this.isAdmin = true;
+  } else if (this.isAdmin && !this.role) {
+    this.role = 'admin';
+  }
+});
 
 // Method to check if user has moderator or admin privileges
 userSchema.methods.isStaff = function () {
-  return ['admin', 'moderator'].includes(this.role);
+  return ['admin', 'moderator'].includes(this.role) || this.isAdmin === true;
 };
 
 const User = mongoose.model('User', userSchema);

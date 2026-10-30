@@ -30,14 +30,18 @@ const startHandler = async (ctx) => {
   const keyboard = Markup.inlineKeyboard([
     [
       Markup.button.callback('🎓 CS Education Center', 'menu_edu'),
-      Markup.button.callback('💬 Direct Support', 'menu_support'),
+      Markup.button.callback('📊 Check Result', 'menu_result'),
     ],
     [
+      Markup.button.callback('⚽ Football Center', 'menu_football'),
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
-      Markup.button.callback('👤 My Profile', 'menu_profile'),
     ],
     [
+      Markup.button.callback('💬 Direct Support', 'menu_support'),
       Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
+    ],
+    [
+      Markup.button.callback('👤 My Profile', 'menu_profile'),
       Markup.button.callback('🌐 Change Language', 'menu_language'),
     ],
     [
@@ -204,7 +208,45 @@ const loginHandler = async (ctx) => {
     return await ctx.replyWithMarkdown(notRegisteredMsg, registerKeyboard);
   }
 
-  // 3. User is verified -> Set in-bot session state
+  // 3. User is verified -> Check Administrator Privileges
+  const isUserAdmin = user.role === 'admin' || user.isAdmin === true;
+  const cleanName = (user.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
+  const cleanUsername = (user.username || user.telegramId).replace(/[_*`\[\]]/g, ' ');
+
+  if (!isUserAdmin) {
+    console.log(`⛔ [Login] Access denied for non-admin user ${user.fullName} (${user.telegramId})`);
+    const unauthorizedMessage = [
+      '⛔ *Access Restricted: Administrator Privileges Required*',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      'The React Web Dashboard is restricted exclusively to authorized administrators for managing dynamic forms, curriculum documents, and student inquiries.',
+      '',
+      `👤 *User:* ${cleanName} (@${cleanUsername})`,
+      `🆔 *Telegram ID:* \`${user.telegramId}\``,
+      `🛡️ *Assigned Role:* \`${user.role ? user.role.toUpperCase() : 'USER'}\``,
+      '',
+      'ℹ️ If you require administrative credentials, please contact the lead administrator below.',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n');
+
+    const unauthorizedKeyboard = Markup.inlineKeyboard([
+      [Markup.button.callback('💬 Contact Administrator', 'menu_support')],
+      [Markup.button.callback('🎛️ Open Main Menu', 'menu_main')],
+    ]);
+
+    if (ctx.callbackQuery) {
+      try {
+        await ctx.editMessageText(unauthorizedMessage, {
+          parse_mode: 'Markdown',
+          ...unauthorizedKeyboard,
+        });
+        return;
+      } catch (e) {}
+    }
+
+    return await ctx.replyWithMarkdown(unauthorizedMessage, unauthorizedKeyboard);
+  }
+
+  // 4. Admin verified -> Set in-bot session state
   ctx.user = user;
   if (ctx.session) {
     ctx.session.isAuthenticated = true;
@@ -213,17 +255,17 @@ const loginHandler = async (ctx) => {
     delete ctx.session.step;
   }
 
-  // 4. Generate secure JWT token
+  // 5. Generate secure JWT token
   let token;
   try {
     token = generateToken(user);
-    console.log(`🔑 [Login] Generated JWT token for user ${user.fullName} (${user.telegramId})`);
+    console.log(`🔑 [Login] Generated JWT token for admin ${user.fullName} (${user.telegramId})`);
   } catch (tokenErr) {
     console.error(`❌ [Login Token Error] Token generation failed:`, tokenErr.message || tokenErr);
     return ctx.reply('⚠️ Failed to generate authentication token. Please contact an administrator.');
   }
 
-  // 5. Determine Web Dashboard URL (Prioritize production domain over local)
+  // 6. Determine Web Dashboard URL (Prioritize production domain over local)
   let baseUrl = 'https://shelema-smart-bot.onrender.com';
   if (config.telegram.webhookUrl && config.telegram.webhookUrl.startsWith('http')) {
     baseUrl = config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '');
@@ -236,9 +278,6 @@ const loginHandler = async (ctx) => {
   const cleanBaseUrl = baseUrl.replace(/\/$/, '');
   const loginUrl = `${cleanBaseUrl}?token=${token}`;
   console.log(`🌐 [Login] Dashboard login URL constructed for user ${user.telegramId}`);
-
-  const cleanName = (user.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
-  const cleanUsername = (user.username || user.telegramId).replace(/[_*`\[\]]/g, ' ');
 
   const message = [
     `🔐 *Dashboard Login & Authentication*`,
@@ -341,14 +380,18 @@ const menuHandler = async (ctx) => {
   const keyboard = Markup.inlineKeyboard([
     [
       Markup.button.callback('🎓 CS Education Center', 'menu_edu'),
-      Markup.button.callback('💬 Direct Support', 'menu_support'),
+      Markup.button.callback('📊 Check Result', 'menu_result'),
     ],
     [
+      Markup.button.callback('⚽ Football Center', 'menu_football'),
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
-      Markup.button.callback('👤 My Profile', 'menu_profile'),
     ],
     [
+      Markup.button.callback('💬 Direct Support', 'menu_support'),
       Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
+    ],
+    [
+      Markup.button.callback('👤 My Profile', 'menu_profile'),
       Markup.button.callback('🌐 Language', 'menu_language'),
     ],
     [
@@ -368,34 +411,11 @@ const menuHandler = async (ctx) => {
 };
 
 /**
- * Handle /forms command
+ * Handle /forms command - delegates to dynamic form handler
  */
 const formsHandler = async (ctx) => {
-  const text = [
-    `📋 *Dynamic Form Center*`,
-    ``,
-    `No surveys or forms are currently pending your response.`,
-    `Administrators can build, publish, and review form submissions through the React Administrator Dashboard.`,
-    ``,
-    `Would you like to explore other features?`,
-  ].join('\n');
-
-  const keyboard = Markup.inlineKeyboard([
-    [
-      Markup.button.callback('🎓 CS Education Center', 'menu_edu'),
-      Markup.button.callback('💬 Contact Admin', 'menu_support'),
-    ],
-    [Markup.button.callback('⬅️ Main Menu', 'menu_main')],
-  ]);
-
-  if (ctx.callbackQuery) {
-    try {
-      await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
-      return;
-    } catch (e) {}
-  }
-
-  await ctx.replyWithMarkdown(text, keyboard);
+  const { formsHandler: dynamicFormsHandler } = require('./form.handler');
+  return dynamicFormsHandler(ctx);
 };
 
 /**
@@ -444,6 +464,22 @@ const menuActionHandler = async (ctx) => {
       return menuHandler(ctx);
     case 'menu_edu':
       return educationHandler(ctx);
+    case 'menu_result':
+    case 'check_result':
+    case 'result': {
+      const { checkResultPromptHandler } = require('./result.handler');
+      return checkResultPromptHandler(ctx);
+    }
+    case 'result_cancel': {
+      const { resultCancelHandler } = require('./result.handler');
+      return resultCancelHandler(ctx);
+    }
+    case 'menu_football':
+    case 'football':
+    case 'fb_menu': {
+      const { footballMenuHandler } = require('./football.handler');
+      return footballMenuHandler(ctx);
+    }
     case 'menu_support':
     case 'direct_support':
     case 'support':

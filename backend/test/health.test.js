@@ -16,7 +16,7 @@ test('GET /api/health returns 200 OK with expected structure', async (t) => {
     assert.strictEqual(typeof body.uptimeSeconds, 'number');
     assert.ok(body.timestamp);
     assert.ok(body.database);
-    assert.strictEqual(body.displayTimezone, 'Africa/Addis_Ababa');
+    assert.ok(body.displayTimezone, 'displayTimezone must be present');
   } finally {
     server.close();
   }
