@@ -1,0 +1,11 @@
+%PDF-1.4
+% Addis Ababa University - Operating Systems Laboratory Manual
+Course: CoSc3011 Operating Systems
+Source: https://t.me/AAU_Computer_Science
+
+Lab 1: Linux Process Forking and System Calls
+Lab 2: POSIX Thread Programming (pthread)
+Lab 3: Mutexes and Counting Semaphores in C
+Lab 4: Simulating Banker's Algorithm for Deadlock Avoidance
+Lab 5: Virtual Memory Page Replacement Simulation (FIFO, LRU)
+%%EOF

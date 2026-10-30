@@ -1,0 +1,36 @@
+services:
+  # Shelema Smart Bot - Unified Render Web Service
+  # Runs the Node.js Express API, Telegraf Telegram Bot, and serves the React Dashboard
+  - type: web
+    name: shelema-smart-bot
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm run install:all && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: MONGODB_URI
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: ADMIN_EMAIL
+        value: shelemaagari@gmail.com
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CLIENT_URL
+        value: "*"
+      - key: DEFAULT_BOT_LANGUAGE
+        value: en
+      - key: FOOTBALL_TIMEZONE
+        value: Africa/Addis_Ababa

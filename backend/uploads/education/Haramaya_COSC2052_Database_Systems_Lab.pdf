@@ -1,0 +1,11 @@
+%PDF-1.4
+% Haramaya University - Database Systems Laboratory
+Course: COSC2052 Database Systems
+Source Channel: https://t.me/onlineharamay
+
+Lab 1: Entity-Relationship Diagram Design (Crow's Foot Notation)
+Lab 2: DDL Statements: Creating Tables, Constraints, and Primary Keys
+Lab 3: DML Operations and Complex Multi-Table Joins
+Lab 4: Normalizing Unnormalized Datasets to 3NF and BCNF
+Lab 5: Database Transactions, ACID Properties, and Indexes
+%%EOF

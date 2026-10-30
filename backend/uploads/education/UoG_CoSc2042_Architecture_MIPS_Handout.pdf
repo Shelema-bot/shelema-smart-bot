@@ -1,0 +1,11 @@
+%PDF-1.4
+% University of Gondar - Faculty of Informatics
+Course: CoSc2042 Computer Organization and Architecture
+Source: https://www.uog.edu.et & https://t.me/UoG_Informatics
+
+Unit 1: The Computer Abstraction and Technology Evolution
+Unit 2: MIPS Instruction Set Architecture (R, I, J Formats)
+Unit 3: Computer Arithmetic & ALU Hardware Implementation
+Unit 4: The Processor: Datapath and 5-Stage Pipelining
+Unit 5: Memory Hierarchy: SRAM, DRAM, Cache Mapping, and Virtual Memory
+%%EOF

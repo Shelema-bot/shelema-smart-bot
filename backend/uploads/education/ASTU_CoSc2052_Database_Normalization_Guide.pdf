@@ -1,0 +1,11 @@
+%PDF-1.4
+% ASTU School of Electrical Engineering & Computing
+Course: CoSc2052 Database Systems
+Source: https://www.astu.edu.et & https://t.me/ASTU_CSE_Official
+
+Chapter 1: The Relational Data Model and Relational Algebra
+Chapter 2: ER and Enhanced ER Diagram Design
+Chapter 3: Functional Dependencies and Normalization (1NF to BCNF)
+Chapter 4: Advanced SQL (Subqueries, Window Functions, Triggers)
+Chapter 5: Transaction Management, ACID, and Concurrency Control
+%%EOF

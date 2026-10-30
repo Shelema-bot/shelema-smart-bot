@@ -1,0 +1,11 @@
+%PDF-1.4
+% Werabe University - Department of Computer Science
+Course: CoSc2031 Data Structures & Algorithms
+Source: https://www.wru.edu.et & https://t.me/Werabe_University_Students
+
+1. Asymptotic Complexity Reference Chart (O(1), O(log n), O(n), O(n log n), O(n^2))
+2. In-Depth Sorting Algorithm Comparisons (Quick, Merge, Heap, Counting)
+3. Recurrence Relations and the Master Theorem
+4. Dynamic Programming Memoization vs Tabulation
+5. Greedy Choice Property: Fractional Knapsack & Huffman Coding
+%%EOF

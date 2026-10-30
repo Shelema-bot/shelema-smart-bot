@@ -1,0 +1,204 @@
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+const config = require('../config/env');
+const Course = require('../models/education/Course');
+const University = require('../models/education/University');
+const LearningResource = require('../models/education/LearningResource');
+
+class AiTutorService {
+  constructor() {
+    this.apiKey = config.ai.geminiApiKey;
+    this.modelName = config.ai.geminiModel || 'gemini-1.5-flash';
+    this.client = this.apiKey ? new GoogleGenerativeAI(this.apiKey) : null;
+  }
+
+  /**
+   * Retrieve grounded course and learning resource context
+   */
+  async getCourseContext(courseId, universityId) {
+    let course = null;
+    let university = null;
+    let resources = [];
+
+    if (courseId) {
+      course = await Course.findById(courseId).populate('university', 'name shortCode location').lean();
+    }
+    if (universityId) {
+      university = await University.findById(universityId).lean();
+    } else if (course && course.university) {
+      university = course.university;
+    }
+
+    if (course) {
+      resources = await LearningResource.find({
+        course: course._id,
+        verificationStatus: 'verified',
+        isPublic: true,
+      })
+        .limit(5)
+        .lean();
+    }
+
+    return { course, university, resources };
+  }
+
+  /**
+   * Grounded Chat Answer with Gemini
+   */
+  async askTutor({ query, courseId, universityId, language = 'en', conversationHistory = [] }) {
+    if (!this.client) {
+      return {
+        answer:
+          '⚠️ Google Gemini AI is currently unconfigured. Please configure GEMINI_API_KEY in the backend environment.',
+        sourcesUsed: [],
+        isGrounded: false,
+        language,
+      };
+    }
+
+    const { course, university, resources } = await this.getCourseContext(courseId, universityId);
+
+    // Build context block
+    let contextBlock = '';
+    const sourcesUsed = [];
+
+    if (university) {
+      contextBlock += `University: ${university.name} (${university.shortCode}), Location: ${university.location}, Official Website: ${university.officialWebsite || 'N/A'}\n`;
+    }
+
+    if (course) {
+      contextBlock += `Course Title: ${course.title} (${course.courseCode})\n`;
+      contextBlock += `Academic Year: Year ${course.academicYear}, Semester ${course.semester}\n`;
+      contextBlock += `Credit Hours: ${course.creditHours} (${course.ects || 5} ECTS)\n`;
+      if (course.learningObjectives && course.learningObjectives.length > 0) {
+        contextBlock += `Learning Objectives:\n${course.learningObjectives.map((o) => ` - ${o}`).join('\n')}\n`;
+      }
+      if (course.prerequisites && course.prerequisites.length > 0) {
+        contextBlock += `Prerequisites: ${course.prerequisites.join(', ')}\n`;
+      }
+    }
+
+    if (resources.length > 0) {
+      contextBlock += `\nVerified University Course Materials Available:\n`;
+      resources.forEach((r, idx) => {
+        contextBlock += `${idx + 1}. [${r.documentType.toUpperCase()}] ${r.title} (Format: ${r.fileFormat}, Provenance: ${r.provenanceType})\n   Description: ${r.description || 'N/A'}\n`;
+        sourcesUsed.push({
+          title: r.title,
+          sourceUrl: r.sourceUrl || r.fileUrl,
+          verificationStatus: r.verificationStatus,
+          provenanceType: r.provenanceType,
+        });
+      });
+    }
+
+    const langInstruction =
+      language === 'om'
+        ? 'Respond fluently in Afaan Oromo (Oromiffa). Keep technical programming terms clear and helpful.'
+        : language === 'am'
+        ? 'Respond fluently in Amharic (አማርኛ). Keep technical programming terms clear and helpful.'
+        : 'Respond clearly in English.';
+
+    const systemPrompt = `You are the Shelema Smart Bot AI Computer Science Tutor, designed specifically for Ethiopian university students.
+Your mission is to help students learn Computer Science concepts, algorithms, software design, and exam preparations.
+
+STRICT INSTRUCTIONS:
+1. ${langInstruction}
+2. GROUNDING & EVIDENCE:
+   - When answering university-specific curriculum or course questions, ONLY use the verified context provided below.
+   - If verified materials are present, reference them clearly by title.
+   - If NO verified institutional materials exist for this specific course or question, you MUST clearly state:
+     "Notice: This is a general Computer Science explanation. Verified university-specific handouts are not yet registered for this topic."
+   - NEVER invent course codes, faculty names, exam questions, or citations.
+3. PEDAGOGY:
+   - Explain complex CS concepts in step-by-step, simple language.
+   - When explaining code, explain what each line or block does.
+   - Distinguish theoretical concepts from practical implementation.
+
+COURSE & INSTITUTIONAL CONTEXT:
+${contextBlock || 'No specific course or university selected. Providing general Computer Science tutoring.'}
+`;
+
+    try {
+      const model = this.client.getGenerativeModel({
+        model: this.modelName,
+        systemInstruction: systemPrompt,
+      });
+
+      // Prepare conversation messages
+      const chat = model.startChat({
+        history: conversationHistory.slice(-6).map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+      });
+
+      const result = await chat.sendMessage(query);
+      const answer = result.response.text();
+
+      return {
+        answer,
+        sourcesUsed,
+        isGrounded: resources.length > 0,
+        language,
+        universityName: university ? university.name : null,
+        courseCode: course ? course.courseCode : null,
+      };
+    } catch (error) {
+      console.error('❌ [AI Tutor Error]:', error.message);
+      return {
+        answer: `⚠️ AI Tutor encountered an error: ${error.message}. Please try again shortly.`,
+        sourcesUsed: [],
+        isGrounded: false,
+        language,
+      };
+    }
+  }
+
+  /**
+   * Generate AI Practice Questions (Clearly labeled as AI-generated)
+   */
+  async generatePracticeQuiz({ courseId, topic, numberOfQuestions = 3, language = 'en' }) {
+    if (!this.client) {
+      throw new Error('Gemini API key is unconfigured.');
+    }
+
+    const course = courseId ? await Course.findById(courseId).lean() : null;
+    const courseTitle = course ? `${course.title} (${course.courseCode})` : topic || 'Computer Science';
+
+    const prompt = `Generate ${numberOfQuestions} multiple-choice practice questions for an Ethiopian Computer Science student studying: "${courseTitle}".
+Topic: ${topic || 'Core Curriculum Concepts'}.
+Language: ${language === 'om' ? 'Afaan Oromo' : language === 'am' ? 'Amharic' : 'English'}
+
+Format strictly as JSON with this array structure:
+[
+  {
+    "questionText": "Question text here",
+    "options": [
+      { "optionId": "A", "text": "Option A text", "isCorrect": false },
+      { "optionId": "B", "text": "Option B text", "isCorrect": true },
+      { "optionId": "C", "text": "Option C text", "isCorrect": false },
+      { "optionId": "D", "text": "Option D text", "isCorrect": false }
+    ],
+    "explanation": "Why the correct choice is right",
+    "difficulty": "intermediate"
+  }
+]
+IMPORTANT: Return raw JSON only, no markdown backticks, no comments.`;
+
+    const model = this.client.getGenerativeModel({ model: this.modelName });
+    const result = await model.generateContent(prompt);
+    let text = result.response.text().trim();
+
+    // Clean JSON formatting
+    text = text.replace(/```json/g, '').replace(/```/g, '').trim();
+    const questions = JSON.parse(text);
+
+    return {
+      courseTitle,
+      isAiGenerated: true,
+      disclaimer: '⚠️ AI-Generated Practice Questions: These questions are formulated by AI for practice and are not authentic past university exam papers.',
+      questions,
+    };
+  }
+}
+
+module.exports = new AiTutorService();
