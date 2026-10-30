@@ -182,3 +182,58 @@ test('POST /telegram-webhook handles text buttons for Dashboard Login and Direct
     server.close();
   }
 });
+
+test('POST /telegram-webhook handles unregistered user login and auth_register callback safely', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Unregistered user sends login request
+    const mockUnregisteredLogin = {
+      update_id: 999991,
+      callback_query: {
+        id: 'cb_unregistered_login',
+        from: {
+          id: 555555555,
+          first_name: 'Unregistered',
+          username: 'unregistered_test',
+        },
+        data: 'auth_login',
+      },
+    };
+
+    const loginRes = await fetch(`http://localhost:${port}/telegram-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(mockUnregisteredLogin),
+    });
+    assert.strictEqual(loginRes.status, 200);
+
+    // 2. Unregistered user clicks Register button
+    const mockRegisterClick = {
+      update_id: 999992,
+      callback_query: {
+        id: 'cb_unregistered_register',
+        from: {
+          id: 555555555,
+          first_name: 'Unregistered',
+          username: 'unregistered_test',
+        },
+        data: 'auth_register',
+      },
+    };
+
+    const registerRes = await fetch(`http://localhost:${port}/telegram-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(mockRegisterClick),
+    });
+    assert.strictEqual(registerRes.status, 200);
+  } finally {
+    server.close();
+  }
+});

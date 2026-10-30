@@ -91,6 +91,7 @@ const initBot = async () => {
 
     // 6. Explicit & Inline Keyboard Action Callbacks
     bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
+    bot.action(['register', 'auth_register', 'menu_register'], registerHandler);
     bot.action(['logout', 'auth_logout'], logoutHandler);
     bot.action(['support', 'direct_support', 'menu_support', 'support_start'], supportCommandHandler);
     bot.action('support_cancel', supportCancelHandler);
@@ -101,6 +102,8 @@ const initBot = async () => {
 
     // 7. Button Text & Reply Keyboard Matchers
     bot.hears(/^(🔐\s*)?dashboard\s*login$/i, loginHandler);
+    bot.hears(/^(🔐\s*)?login$/i, loginHandler);
+    bot.hears(/^(📝\s*)?register(\s*account)?$/i, registerHandler);
     bot.hears(/^(💬\s*)?(direct\s*)?support$/i, supportCommandHandler);
     bot.hears(/^(🎓\s*)?(cs\s*)?education(\s*center)?$/i, educationHandler);
     bot.hears(/^(📋\s*)?(dynamic\s*)?forms?$/i, formsHandler);

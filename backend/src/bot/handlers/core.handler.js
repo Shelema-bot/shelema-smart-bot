@@ -53,49 +53,96 @@ const startHandler = async (ctx) => {
  * Handle /register command
  */
 const registerHandler = async (ctx) => {
-  const u = ctx.user;
-  if (!u) {
-    return ctx.reply('⚠️ Unable to verify user registration. Please send /start to register.');
-  }
-
-  if (ctx.session) {
-    ctx.session.isAuthenticated = true;
-    ctx.session.userId = u._id;
-    ctx.session.role = u.role;
-  }
-
-  const message = [
-    `✅ *Registration Confirmed!*`,
-    `Your Telegram account is successfully mapped in MongoDB Atlas:`,
-    `━━━━━━━━━━━━━━━━━━━`,
-    `👤 *Name:* ${u.fullName}`,
-    `🏷️ *Username:* ${u.username ? '@' + u.username : 'Not set'}`,
-    `🆔 *Telegram ID:* \`${u.telegramId}\``,
-    `🛡️ *Role:* \`${u.role.toUpperCase()}\``,
-    `🌐 *Language:* \`${u.language}\``,
-    `━━━━━━━━━━━━━━━━━━━`,
-    `\nUse the buttons below to open the main menu or change your language:`,
-  ].join('\n');
-
-  const keyboard = Markup.inlineKeyboard([
-    [
-      Markup.button.callback('🎛️ Open Main Menu', 'menu_main'),
-      Markup.button.callback('🎓 CS Education', 'menu_edu'),
-    ],
-    [
-      Markup.button.callback('🌐 Change Language', 'menu_language'),
-      Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
-    ],
-  ]);
-
   if (ctx.callbackQuery) {
     try {
-      await ctx.editMessageText(message, { parse_mode: 'Markdown', ...keyboard });
-      return;
+      await ctx.answerCbQuery();
     } catch (e) {}
   }
 
-  await ctx.replyWithMarkdown(message, keyboard);
+  const telegramId = String(ctx.from?.id || '');
+  if (!telegramId) {
+    return ctx.reply('⚠️ Unable to verify your Telegram identity. Please try again.');
+  }
+
+  console.log(`📝 [Register] Processing registration for Telegram ID: ${telegramId} (@${ctx.from?.username || 'none'})`);
+
+  try {
+    let u = await User.findOne({ telegramId });
+
+    if (!u) {
+      const isOwnerAdmin =
+        (config.auth.adminTelegramId && String(config.auth.adminTelegramId) === telegramId) ||
+        telegramId === '8324873349' ||
+        (ctx.from?.username && ctx.from.username.toLowerCase() === 'shelemaagari');
+
+      try {
+        u = await User.create({
+          telegramId,
+          username: ctx.from?.username || '',
+          firstName: ctx.from?.first_name || '',
+          lastName: ctx.from?.last_name || '',
+          role: isOwnerAdmin ? 'admin' : 'user',
+          language: ['om', 'am'].includes(ctx.from?.language_code) ? ctx.from.language_code : 'en',
+        });
+        console.log(`✨ [Register] Created new user record in MongoDB: ${u.fullName} (${telegramId}) [${u.role}]`);
+      } catch (createErr) {
+        if (createErr.code === 11000) {
+          u = await User.findOne({ telegramId });
+        } else {
+          throw createErr;
+        }
+      }
+    } else {
+      console.log(`ℹ️ [Register] Existing user confirmed in MongoDB: ${u.fullName} (${telegramId})`);
+    }
+
+    ctx.user = u;
+    if (ctx.session) {
+      ctx.session.isAuthenticated = true;
+      ctx.session.userId = u._id;
+      ctx.session.role = u.role;
+      delete ctx.session.step;
+    }
+
+    const cleanName = (u.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
+    const cleanUsername = (u.username || 'Not set').replace(/[_*`\[\]]/g, ' ');
+
+    const message = [
+      `✅ *Registration Confirmed!*`,
+      `Your Telegram account is active in MongoDB Atlas:`,
+      `━━━━━━━━━━━━━━━━━━━━━━━━━`,
+      `👤 *Name:* ${cleanName}`,
+      `🏷️ *Username:* ${u.username ? '@' + cleanUsername : 'Not set'}`,
+      `🆔 *Telegram ID:* \`${u.telegramId}\``,
+      `🛡️ *Role:* \`${u.role.toUpperCase()}\``,
+      `🌐 *Language:* \`${u.language}\``,
+      `━━━━━━━━━━━━━━━━━━━━━━━━━`,
+      `You can now log into the Web Dashboard or open the Main Menu:`,
+    ].join('\n');
+
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
+        Markup.button.callback('🎛️ Open Main Menu', 'menu_main'),
+      ],
+      [
+        Markup.button.callback('🎓 CS Education', 'menu_edu'),
+        Markup.button.callback('🌐 Change Language', 'menu_language'),
+      ],
+    ]);
+
+    if (ctx.callbackQuery) {
+      try {
+        await ctx.editMessageText(message, { parse_mode: 'Markdown', ...keyboard });
+        return;
+      } catch (e) {}
+    }
+
+    await ctx.replyWithMarkdown(message, keyboard);
+  } catch (err) {
+    console.error(`❌ [Register DB Error] Error registering user ${telegramId}:`, err.message || err);
+    await ctx.reply('⚠️ Failed to complete registration in database. Please try again.');
+  }
 };
 
 /**
@@ -108,26 +155,57 @@ const loginHandler = async (ctx) => {
     } catch (e) {}
   }
 
-  // Retrieve user or fallback to MongoDB lookup by Telegram ID
-  let user = ctx.user;
-  if (!user && ctx.from) {
-    try {
-      user = await User.findOne({ telegramId: String(ctx.from.id) });
-    } catch (e) {}
+  const telegramId = String(ctx.from?.id || '');
+  if (!telegramId) {
+    return ctx.reply('⚠️ Unable to verify your Telegram identity. Please try again.');
   }
 
+  console.log(`🔍 [Login] Initiating login verification for Telegram ID: ${telegramId} (@${ctx.from?.username || 'none'})`);
+
+  // 1. Verify user in MongoDB Atlas
+  let user = null;
+  try {
+    user = await User.findOne({ telegramId });
+  } catch (dbErr) {
+    console.error(`❌ [Login DB Error] Query failed for telegramId ${telegramId}:`, dbErr.message || dbErr);
+    return ctx.reply('⚠️ Database error while verifying your account. Please try again later.');
+  }
+
+  // 2. If user is NOT registered, gracefully prompt them to create an account
   if (!user) {
-    const errorMsg = '⚠️ Your account could not be found. Please send /start to register.';
+    console.log(`ℹ️ [Login] Telegram ID ${telegramId} is not registered in MongoDB. Offering registration prompt.`);
+    const notRegisteredMsg = [
+      '⚠️ *Account Not Registered in MongoDB*',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      `No profile was found for your Telegram ID (\`${telegramId}\`).`,
+      '',
+      'You must register your profile before accessing the Web Dashboard or course materials.',
+      'Registration is instant and links your Telegram ID automatically.',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n');
+
+    const registerKeyboard = Markup.inlineKeyboard([
+      [Markup.button.callback('📝 Register Account Now', 'auth_register')],
+      [Markup.button.callback('🎛️ Main Menu', 'menu_main')],
+    ]);
+
     if (ctx.callbackQuery) {
       try {
-        await ctx.editMessageText(errorMsg);
+        await ctx.editMessageText(notRegisteredMsg, {
+          parse_mode: 'Markdown',
+          ...registerKeyboard,
+        });
         return;
-      } catch (e) {}
+      } catch (e) {
+        console.warn('⚠️ [Login] Edit message text failed for unregistered prompt:', e.message);
+      }
     }
-    return ctx.reply(errorMsg);
+
+    return await ctx.replyWithMarkdown(notRegisteredMsg, registerKeyboard);
   }
 
-  // Set session state
+  // 3. User is verified -> Set in-bot session state
+  ctx.user = user;
   if (ctx.session) {
     ctx.session.isAuthenticated = true;
     ctx.session.userId = user._id;
@@ -135,16 +213,29 @@ const loginHandler = async (ctx) => {
     delete ctx.session.step;
   }
 
-  const token = generateToken(user);
-  const baseUrl =
-    config.clientUrl && config.clientUrl !== '*'
-      ? config.clientUrl
-      : (config.telegram.webhookUrl
-          ? config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '')
-          : 'https://shelema-smart-bot.onrender.com');
+  // 4. Generate secure JWT token
+  let token;
+  try {
+    token = generateToken(user);
+    console.log(`🔑 [Login] Generated JWT token for user ${user.fullName} (${user.telegramId})`);
+  } catch (tokenErr) {
+    console.error(`❌ [Login Token Error] Token generation failed:`, tokenErr.message || tokenErr);
+    return ctx.reply('⚠️ Failed to generate authentication token. Please contact an administrator.');
+  }
+
+  // 5. Determine Web Dashboard URL (Prioritize production domain over local)
+  let baseUrl = 'https://shelema-smart-bot.onrender.com';
+  if (config.telegram.webhookUrl && config.telegram.webhookUrl.startsWith('http')) {
+    baseUrl = config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '');
+  } else if (config.clientUrl && config.clientUrl !== '*' && !config.clientUrl.includes('localhost')) {
+    baseUrl = config.clientUrl;
+  } else if (config.clientUrl && config.env === 'development') {
+    baseUrl = config.clientUrl;
+  }
 
   const cleanBaseUrl = baseUrl.replace(/\/$/, '');
   const loginUrl = `${cleanBaseUrl}?token=${token}`;
+  console.log(`🌐 [Login] Dashboard login URL constructed for user ${user.telegramId}`);
 
   const cleanName = (user.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
   const cleanUsername = (user.username || user.telegramId).replace(/[_*`\[\]]/g, ' ');
@@ -182,10 +273,27 @@ const loginHandler = async (ctx) => {
     }
   }
 
-  await ctx.replyWithMarkdown(message, {
-    disable_web_page_preview: true,
-    ...keyboard,
-  });
+  try {
+    await ctx.replyWithMarkdown(message, {
+      disable_web_page_preview: true,
+      ...keyboard,
+    });
+  } catch (replyErr) {
+    console.warn('⚠️ [Login] replyWithMarkdown failed, falling back to plain text:', replyErr.message);
+    const plainText = [
+      '🔐 Dashboard Login & Authentication',
+      '---------------------------------',
+      `✅ Account Status: Verified in MongoDB Atlas`,
+      `👤 User: ${cleanName} (@${cleanUsername})`,
+      `🆔 Telegram ID: ${user.telegramId}`,
+      `🛡️ Role: ${user.role.toUpperCase()}`,
+      `⏱️ Access Token: Generated (Valid for 7 days)`,
+      '---------------------------------',
+      'Click the button below to launch the Web Dashboard with your secure session:',
+    ].join('\n');
+
+    await ctx.reply(plainText, keyboard);
+  }
 };
 
 /**
@@ -302,6 +410,9 @@ const authActionHandler = async (ctx) => {
   if (data === 'auth_login' || data === 'login' || data === 'dashboard_login') {
     return loginHandler(ctx);
   }
+  if (data === 'auth_register' || data === 'register' || data === 'menu_register') {
+    return registerHandler(ctx);
+  }
   if (data === 'auth_logout' || data === 'logout') {
     return logoutHandler(ctx);
   }
@@ -349,6 +460,8 @@ const menuActionHandler = async (ctx) => {
     case 'dashboard_login':
       return loginHandler(ctx);
     case 'menu_register':
+    case 'auth_register':
+    case 'register':
       return registerHandler(ctx);
     case 'menu_language':
       return languageCommandHandler(ctx);
