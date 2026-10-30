@@ -8,10 +8,10 @@ const config = require('../../config/env');
  * Triggers interactive prompt for user input or dispatches inline message arguments
  */
 const supportCommandHandler = async (ctx) => {
-  // Clear button loading animation if triggered via inline keyboard callback
+  // Clear button loading animation silently
   if (ctx.callbackQuery) {
     try {
-      await ctx.answerCbQuery('Connecting to Direct Support...');
+      await ctx.answerCbQuery();
     } catch (e) {}
   }
 
@@ -126,11 +126,13 @@ const supportTextHandler = async (ctx) => {
       delete ctx.session.step;
     }
 
+    const cleanContent = content.replace(/[_*`\[\]]/g, ' ');
+
     const confirmation = [
       '✅ *Support Message Dispatched!*',
       '━━━━━━━━━━━━━━━━━━━━━━━━━',
       `Your inquiry has been sent to our administrator inbox:`,
-      `> _"${content}"_`,
+      `> "${cleanContent}"`,
       '',
       'You will receive an official response right here in this chat as soon as an administrator reviews it.',
       '━━━━━━━━━━━━━━━━━━━━━━━━━',

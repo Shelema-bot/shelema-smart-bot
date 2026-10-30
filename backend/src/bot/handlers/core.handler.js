@@ -104,7 +104,7 @@ const registerHandler = async (ctx) => {
 const loginHandler = async (ctx) => {
   if (ctx.callbackQuery) {
     try {
-      await ctx.answerCbQuery('🔐 Preparing Dashboard Login link...');
+      await ctx.answerCbQuery();
     } catch (e) {}
   }
 
@@ -146,11 +146,14 @@ const loginHandler = async (ctx) => {
   const cleanBaseUrl = baseUrl.replace(/\/$/, '');
   const loginUrl = `${cleanBaseUrl}?token=${token}`;
 
+  const cleanName = (user.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
+  const cleanUsername = (user.username || user.telegramId).replace(/[_*`\[\]]/g, ' ');
+
   const message = [
     `🔐 *Dashboard Login & Authentication*`,
     `━━━━━━━━━━━━━━━━━━━━━━━━━`,
     `✅ *Account Status:* Verified in MongoDB Atlas`,
-    `👤 *User:* ${user.fullName} (@${user.username || user.telegramId})`,
+    `👤 *User:* ${cleanName} (@${cleanUsername})`,
     `🆔 *Telegram ID:* \`${user.telegramId}\``,
     `🛡️ *Role:* \`${user.role.toUpperCase()}\``,
     `⏱️ *Access Token:* Generated (Valid for 7 days)`,
@@ -174,7 +177,9 @@ const loginHandler = async (ctx) => {
         ...keyboard,
       });
       return;
-    } catch (e) {}
+    } catch (e) {
+      console.warn('⚠️ [Login] Could not edit message, falling back to new reply:', e.message);
+    }
   }
 
   await ctx.replyWithMarkdown(message, {
