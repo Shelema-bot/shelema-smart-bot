@@ -11,11 +11,18 @@ const startHandler = async (ctx) => {
   const name = user ? user.fullName : (ctx.from?.first_name || 'Friend');
   const role = user?.role ? user.role.toUpperCase() : 'USER';
 
+  // Mark in-bot session active
+  if (ctx.session) {
+    ctx.session.isAuthenticated = true;
+    ctx.session.role = user ? user.role : 'user';
+  }
+
   const welcomeText = [
     `👋 *Welcome, ${name}!*`,
     `🤖 *Shelema Smart Bot* is your AI-powered multilingual assistant for Ethiopian university education, direct support, community updates, and interactive forms.`,
     ``,
-    `🛡️ *Account Status:* \`${role}\` | 🌐 *Language:* \`${user?.language || 'en'}\``,
+    `🛡️ *Session Status:* \`AUTHENTICATED (${role})\``,
+    `🌐 *Active Language:* \`${user?.language || 'en'}\``,
     `\nSelect a section below to get started:`,
   ].join('\n');
 
@@ -29,7 +36,7 @@ const startHandler = async (ctx) => {
       Markup.button.callback('👤 My Profile', 'menu_profile'),
     ],
     [
-      Markup.button.callback('🔐 Dashboard Login', 'menu_login'),
+      Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
       Markup.button.callback('🌐 Change Language', 'menu_language'),
     ],
     [
@@ -50,9 +57,15 @@ const registerHandler = async (ctx) => {
     return ctx.reply('⚠️ Unable to verify user registration. Please send /start to register.');
   }
 
+  if (ctx.session) {
+    ctx.session.isAuthenticated = true;
+    ctx.session.userId = u._id;
+    ctx.session.role = u.role;
+  }
+
   const message = [
     `✅ *Registration Confirmed!*`,
-    `You are registered in Shelema Smart Bot:`,
+    `Your Telegram account is successfully mapped in MongoDB Atlas:`,
     `━━━━━━━━━━━━━━━━━━━`,
     `👤 *Name:* ${u.fullName}`,
     `🏷️ *Username:* ${u.username ? '@' + u.username : 'Not set'}`,
@@ -66,47 +79,12 @@ const registerHandler = async (ctx) => {
   const keyboard = Markup.inlineKeyboard([
     [
       Markup.button.callback('🎛️ Open Main Menu', 'menu_main'),
-      Markup.button.callback('🌐 Change Language', 'menu_language'),
+      Markup.button.callback('🎓 CS Education', 'menu_edu'),
     ],
-  ]);
-
-  await ctx.replyWithMarkdown(message, keyboard);
-};
-
-/**
- * Handle /login command - generates secure Web Dashboard access token
- */
-const loginHandler = async (ctx) => {
-  const user = ctx.user;
-  if (!user) {
-    return ctx.reply('⚠️ Please send /start first to initialize your session.');
-  }
-
-  const token = generateToken(user);
-  const baseUrl =
-    config.clientUrl && config.clientUrl !== '*'
-      ? config.clientUrl
-      : (config.telegram.webhookUrl
-          ? config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '')
-          : 'https://shelema-smart-bot.onrender.com');
-
-  const loginUrl = `${baseUrl}?token=${token}`;
-
-  const message = [
-    `🔐 *Web Dashboard Access*`,
-    ``,
-    `You can log into the React Administrator & Student Dashboard using your secure Telegram identity.`,
-    ``,
-    `👤 *User:* ${user.fullName} (\`${user.role.toUpperCase()}\`)`,
-    `📧 *Admin Email:* \`${config.auth.adminEmail}\``,
-    `⏱️ *Session Token:* Valid for 7 days`,
-    ``,
-    `Click below to open the dashboard:`,
-  ].join('\n');
-
-  const keyboard = Markup.inlineKeyboard([
-    [Markup.button.url('🚀 Open Web Dashboard', loginUrl)],
-    [Markup.button.callback('⬅️ Main Menu', 'menu_main')],
+    [
+      Markup.button.callback('🌐 Change Language', 'menu_language'),
+      Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
+    ],
   ]);
 
   if (ctx.callbackQuery) {
@@ -120,12 +98,100 @@ const loginHandler = async (ctx) => {
 };
 
 /**
+ * Handle /login command - grants authenticated in-bot session & Web Dashboard access token
+ */
+const loginHandler = async (ctx) => {
+  const user = ctx.user;
+  if (!user) {
+    return ctx.reply('⚠️ Please send /start first to initialize your session.');
+  }
+
+  // Set session state
+  if (ctx.session) {
+    ctx.session.isAuthenticated = true;
+    ctx.session.userId = user._id;
+    ctx.session.role = user.role;
+  }
+
+  const token = generateToken(user);
+  const baseUrl =
+    config.clientUrl && config.clientUrl !== '*'
+      ? config.clientUrl
+      : (config.telegram.webhookUrl
+          ? config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '')
+          : 'https://shelema-smart-bot.onrender.com');
+
+  const loginUrl = `${baseUrl}?token=${token}`;
+
+  const message = [
+    `🔐 *Authenticated Session Active*`,
+    ``,
+    `✅ Your in-bot session is verified as: *${user.role.toUpperCase()}*`,
+    `👤 *User:* ${user.fullName} (@${user.username || user.telegramId})`,
+    `🆔 *Telegram ID:* \`${user.telegramId}\``,
+    `⏱️ *Session Token:* Active (Valid for 7 days)`,
+    ``,
+    `You can also access the full React Web Dashboard with one click:`,
+  ].join('\n');
+
+  const keyboard = Markup.inlineKeyboard([
+    [Markup.button.url('🚀 Launch Web Dashboard', loginUrl)],
+    [
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+      Markup.button.callback('🚪 Logout Session', 'auth_logout'),
+    ],
+  ]);
+
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(message, { parse_mode: 'Markdown', ...keyboard });
+      return;
+    } catch (e) {}
+  }
+
+  await ctx.replyWithMarkdown(message, keyboard);
+};
+
+/**
+ * Handle /logout command - clears in-bot authenticated session
+ */
+const logoutHandler = async (ctx) => {
+  if (ctx.session) {
+    ctx.session.isAuthenticated = false;
+    delete ctx.session.step;
+  }
+
+  const text = [
+    `🚪 *Session Logged Out*`,
+    `Your active in-bot authentication has been cleared.`,
+    `You can log back in anytime using the button below or by typing \`/login\`.`,
+  ].join('\n');
+
+  const keyboard = Markup.inlineKeyboard([
+    [
+      Markup.button.callback('🔐 Log In Again', 'auth_login'),
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+    ],
+  ]);
+
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+      return;
+    } catch (e) {}
+  }
+
+  await ctx.replyWithMarkdown(text, keyboard);
+};
+
+/**
  * Handle /menu command
  */
 const menuHandler = async (ctx) => {
+  const role = ctx.user?.role ? ctx.user.role.toUpperCase() : 'USER';
   const text = [
     `🎛️ *Shelema Smart Bot — Main Menu*`,
-    `Choose any service or feature from the menu below:`,
+    `Active Role: \`${role}\` | Select an option below:`,
   ].join('\n');
 
   const keyboard = Markup.inlineKeyboard([
@@ -138,7 +204,7 @@ const menuHandler = async (ctx) => {
       Markup.button.callback('👤 My Profile', 'menu_profile'),
     ],
     [
-      Markup.button.callback('🔐 Dashboard Login', 'menu_login'),
+      Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
       Markup.button.callback('🌐 Language', 'menu_language'),
     ],
     [
@@ -189,15 +255,32 @@ const formsHandler = async (ctx) => {
 };
 
 /**
+ * Handle auth_* inline callbacks
+ */
+const authActionHandler = async (ctx) => {
+  const data = ctx.callbackQuery.data;
+  await ctx.answerCbQuery();
+
+  if (data === 'auth_login') {
+    return loginHandler(ctx);
+  }
+  if (data === 'auth_logout') {
+    return logoutHandler(ctx);
+  }
+  if (data === 'auth_status') {
+    return registerHandler(ctx);
+  }
+
+  return menuHandler(ctx);
+};
+
+/**
  * Handle menu_* inline button callbacks
  */
 const menuActionHandler = async (ctx) => {
   const data = ctx.callbackQuery.data;
-
-  // Always answer the callback query immediately to avoid timeouts
   await ctx.answerCbQuery();
 
-  // Lazy require other handlers to prevent circular dependencies
   const { educationHandler } = require('./education.handler');
   const { supportCommandHandler } = require('./messaging.handler');
   const profileHandler = require('./profile.handler');
@@ -218,6 +301,8 @@ const menuActionHandler = async (ctx) => {
       return profileHandler(ctx);
     case 'menu_login':
       return loginHandler(ctx);
+    case 'menu_register':
+      return registerHandler(ctx);
     case 'menu_language':
       return languageCommandHandler(ctx);
     case 'menu_social':
@@ -233,7 +318,9 @@ module.exports = {
   startHandler,
   registerHandler,
   loginHandler,
+  logoutHandler,
   menuHandler,
   formsHandler,
+  authActionHandler,
   menuActionHandler,
 };

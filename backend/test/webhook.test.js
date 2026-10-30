@@ -58,6 +58,47 @@ test('POST /telegram-webhook handles update payload safely without crashing', as
   }
 });
 
+test('POST /telegram-webhook handles /register and /login commands safely', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    for (const cmd of ['/register', '/login', '/menu', '/forms', '/logout']) {
+      const mockUpdate = {
+        update_id: Math.floor(Math.random() * 100000) + 1000,
+        message: {
+          message_id: 50,
+          from: {
+            id: 8324873349,
+            is_bot: false,
+            first_name: 'Shelema',
+            username: 'Shelemaagari',
+          },
+          chat: {
+            id: 8324873349,
+            first_name: 'Shelema',
+            type: 'private',
+          },
+          date: Math.floor(Date.now() / 1000),
+          text: cmd,
+        },
+      };
+
+      const res = await fetch(`http://localhost:${port}/telegram-webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(mockUpdate),
+      });
+
+      assert.strictEqual(res.status, 200);
+    }
+  } finally {
+    server.close();
+  }
+});
+
 test('POST /telegram-webhook handles callback_query payload safely', async () => {
   const server = app.listen(0);
   const { port } = server.address();

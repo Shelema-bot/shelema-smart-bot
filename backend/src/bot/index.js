@@ -1,12 +1,14 @@
-const { Telegraf } = require('telegraf');
+const { Telegraf, session } = require('telegraf');
 const config = require('../config/env');
 const userSessionMiddleware = require('./middlewares/userSession.middleware');
 const {
   startHandler,
   registerHandler,
   loginHandler,
+  logoutHandler,
   menuHandler,
   formsHandler,
+  authActionHandler,
   menuActionHandler,
 } = require('./handlers/core.handler');
 const { languageCommandHandler, languageCallbackHandler } = require('./handlers/language.handler');
@@ -45,13 +47,17 @@ const initBot = async () => {
   try {
     bot = new Telegraf(config.telegram.botToken);
 
-    // Global session & user auto-registration middleware
+    // 1. Telegraf built-in in-memory session middleware
+    bot.use(session());
+
+    // 2. Global MongoDB user mapping & auto-registration middleware
     bot.use(userSessionMiddleware);
 
-    // 1. Core Navigation & Account Commands
+    // 3. Core Navigation & Authentication Commands
     bot.command('start', startHandler);
     bot.command('register', registerHandler);
     bot.command('login', loginHandler);
+    bot.command('logout', logoutHandler);
     bot.command('menu', menuHandler);
     bot.command('forms', formsHandler);
     bot.command('form', formsHandler);
@@ -61,12 +67,12 @@ const initBot = async () => {
     bot.command('help', helpHandler);
     bot.command('social', socialHandler);
 
-    // 2. Direct Messaging / Support Commands
+    // 4. Direct Messaging / Support Commands
     bot.command('support', supportCommandHandler);
     bot.command('message', supportCommandHandler);
     bot.command('adminreply', adminReplyCommandHandler);
 
-    // 3. Ethiopian University CS Education Center Commands
+    // 5. Ethiopian University CS Education Center Commands
     bot.command('education', educationHandler);
     bot.command('universities', universitiesHandler);
     bot.command('courses', coursesHandler);
@@ -75,12 +81,13 @@ const initBot = async () => {
     bot.command('projects', projectsHandler);
     bot.command('tutor', tutorHandler);
 
-    // 4. Inline Keyboard Action Callbacks
+    // 6. Inline Keyboard Action Callbacks
     bot.action(/^menu_/, menuActionHandler);
+    bot.action(/^auth_/, authActionHandler);
     bot.action(/^lang_(om|am|en)$/, languageCallbackHandler);
     bot.action(/^edu_/, educationCallbackHandler);
 
-    // 5. Catch-all for any unhandled callback queries to guarantee buttons don't spin/timeout
+    // 7. Catch-all for any unhandled callback queries to guarantee buttons don't spin/timeout
     bot.on('callback_query', async (ctx, next) => {
       try {
         await ctx.answerCbQuery();
@@ -95,7 +102,7 @@ const initBot = async () => {
       console.error(`❌ [Telegraf Error] for ${ctx.updateType}:`, err);
     });
 
-    // 6. Webhook Mode vs Long-Polling Mode
+    // 8. Webhook Mode vs Long-Polling Mode
     const rawWebhook = config.telegram.webhookUrl ? config.telegram.webhookUrl.trim() : '';
     const isWebhookMode = Boolean(rawWebhook);
 

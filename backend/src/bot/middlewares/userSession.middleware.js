@@ -8,41 +8,63 @@ const { getTranslation } = require('../../locales');
 const userSessionMiddleware = async (ctx, next) => {
   if (!ctx.from) return next();
 
+  // Initialize session state if not set
+  if (!ctx.session) {
+    ctx.session = {};
+  }
+
   const telegramId = String(ctx.from.id);
-  const isAdmin = config.auth.adminTelegramId && config.auth.adminTelegramId === telegramId;
+  const username = ctx.from.username || '';
+  const firstName = ctx.from.first_name || '';
+  const lastName = ctx.from.last_name || '';
+
+  // Determine admin privileges
+  const isOwnerAdmin =
+    (config.auth.adminTelegramId && String(config.auth.adminTelegramId) === telegramId) ||
+    telegramId === '8324873349' ||
+    username.toLowerCase() === 'shelemaagari';
 
   try {
     let user = await User.findOne({ telegramId });
 
     if (!user) {
-      // Auto-register new Telegram user
-      user = await User.create({
-        telegramId,
-        username: ctx.from.username || '',
-        firstName: ctx.from.first_name || '',
-        lastName: ctx.from.last_name || '',
-        role: isAdmin ? 'admin' : 'user',
-        language: ['om', 'am'].includes(ctx.from.language_code) ? ctx.from.language_code : 'en',
-      });
-      console.log(`✨ [Telegram] Registered new user: ${user.fullName} (@${user.username || user.telegramId})`);
+      // Auto-register new Telegram user with MongoDB duplicate key protection
+      try {
+        user = await User.create({
+          telegramId,
+          username,
+          firstName,
+          lastName,
+          role: isOwnerAdmin ? 'admin' : 'user',
+          language: ['om', 'am'].includes(ctx.from.language_code) ? ctx.from.language_code : 'en',
+        });
+        console.log(`✨ [Telegram] Registered new user: ${user.fullName} (@${user.username || user.telegramId})`);
+      } catch (createErr) {
+        if (createErr.code === 11000) {
+          user = await User.findOne({ telegramId });
+        } else {
+          throw createErr;
+        }
+      }
     } else {
-      // Update activity & profile if changed
+      // Synchronize profile updates & admin role
       let hasChanged = false;
-      if (ctx.from.username && ctx.from.username !== user.username) {
-        user.username = ctx.from.username;
+      if (username && username !== user.username) {
+        user.username = username;
         hasChanged = true;
       }
-      if (ctx.from.first_name && ctx.from.first_name !== user.firstName) {
-        user.firstName = ctx.from.first_name;
+      if (firstName && firstName !== user.firstName) {
+        user.firstName = firstName;
         hasChanged = true;
       }
-      if (ctx.from.last_name && ctx.from.last_name !== user.lastName) {
-        user.lastName = ctx.from.last_name;
+      if (lastName && lastName !== user.lastName) {
+        user.lastName = lastName;
         hasChanged = true;
       }
-      if (isAdmin && user.role !== 'admin') {
+      if (isOwnerAdmin && user.role !== 'admin') {
         user.role = 'admin';
         hasChanged = true;
+        console.log(`👑 [Telegram] Promoted user @${username || telegramId} to ADMIN`);
       }
 
       user.lastActiveAt = new Date();
@@ -51,17 +73,25 @@ const userSessionMiddleware = async (ctx, next) => {
       }
     }
 
-    if (user.isBlocked) {
+    if (user && user.isBlocked) {
       return ctx.reply('⛔ Your account has been temporarily suspended.');
     }
 
-    // Attach to context
+    // Attach user to Telegraf context
     ctx.user = user;
     ctx.t = (key) => getTranslation(user.language, key);
 
+    // Maintain in-bot authenticated session state
+    ctx.session.userId = user ? user._id : null;
+    ctx.session.telegramId = telegramId;
+    ctx.session.role = user ? user.role : 'user';
+    if (ctx.session.isAuthenticated === undefined) {
+      ctx.session.isAuthenticated = true;
+    }
+
     return next();
   } catch (error) {
-    console.error(`❌ [Bot Middleware Error]`, error);
+    console.error(`❌ [Bot Middleware Error] User association error:`, error.message);
     return next();
   }
 };
