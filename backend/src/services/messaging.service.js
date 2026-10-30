@@ -1,7 +1,6 @@
 const Conversation = require('../models/messaging/Conversation');
 const Message = require('../models/messaging/Message');
 const config = require('../config/env');
-const { bot } = require('../bot');
 
 class MessagingService {
   /**
@@ -45,6 +44,12 @@ class MessagingService {
     await conversation.save();
 
     // Forward notification to configured administrator on Telegram if active
+    let bot = null;
+    try {
+      const botModule = require('../bot');
+      bot = botModule.getBot ? botModule.getBot() : botModule.bot;
+    } catch (e) {}
+
     if (config.auth.adminTelegramId && bot && bot.telegram) {
       try {
         const adminTelegramId = config.auth.adminTelegramId;
@@ -100,6 +105,12 @@ class MessagingService {
     await conversation.save();
 
     // Dispatch message directly to user's Telegram chat
+    let bot = null;
+    try {
+      const botModule = require('../bot');
+      bot = botModule.getBot ? botModule.getBot() : botModule.bot;
+    } catch (e) {}
+
     if (bot && bot.telegram && conversation.telegramChatId) {
       try {
         const replyHeader = '💬 *Reply from Administrator:*\n\n';

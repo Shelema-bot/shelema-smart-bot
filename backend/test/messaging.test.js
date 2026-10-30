@@ -37,6 +37,8 @@ before(async () => {
       language: 'en',
     });
   }
+  await Conversation.deleteMany({ telegramChatId: 'subscriber_test_id' });
+  await Message.deleteMany({ sender: testUser._id });
 });
 
 after(async () => {
