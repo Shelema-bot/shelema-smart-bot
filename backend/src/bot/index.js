@@ -32,6 +32,8 @@ const {
 } = require('./handlers/education.handler');
 const {
   supportCommandHandler,
+  supportTextHandler,
+  supportCancelHandler,
   adminReplyCommandHandler,
 } = require('./handlers/messaging.handler');
 
@@ -71,6 +73,12 @@ const initBot = async () => {
     bot.command('support', supportCommandHandler);
     bot.command('message', supportCommandHandler);
     bot.command('adminreply', adminReplyCommandHandler);
+    bot.command('cancel', async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_support_message') {
+        return supportCancelHandler(ctx);
+      }
+      return next();
+    });
 
     // 5. Ethiopian University CS Education Center Commands
     bot.command('education', educationHandler);
@@ -81,13 +89,50 @@ const initBot = async () => {
     bot.command('projects', projectsHandler);
     bot.command('tutor', tutorHandler);
 
-    // 6. Inline Keyboard Action Callbacks
+    // 6. Explicit & Inline Keyboard Action Callbacks
+    bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
+    bot.action(['logout', 'auth_logout'], logoutHandler);
+    bot.action(['support', 'direct_support', 'menu_support', 'support_start'], supportCommandHandler);
+    bot.action('support_cancel', supportCancelHandler);
     bot.action(/^menu_/, menuActionHandler);
     bot.action(/^auth_/, authActionHandler);
     bot.action(/^lang_(om|am|en)$/, languageCallbackHandler);
     bot.action(/^edu_/, educationCallbackHandler);
 
-    // 7. Catch-all for any unhandled callback queries to guarantee buttons don't spin/timeout
+    // 7. Button Text & Reply Keyboard Matchers
+    bot.hears(/^(🔐\s*)?dashboard\s*login$/i, loginHandler);
+    bot.hears(/^(💬\s*)?(direct\s*)?support$/i, supportCommandHandler);
+    bot.hears(/^(🎓\s*)?(cs\s*)?education(\s*center)?$/i, educationHandler);
+    bot.hears(/^(📋\s*)?(dynamic\s*)?forms?$/i, formsHandler);
+    bot.hears(/^(👤\s*)?(my\s*)?profile$/i, profileHandler);
+    bot.hears(/^(🎛️\s*)?(main\s*)?menu$/i, menuHandler);
+    bot.hears(/^(🌐\s*)?(change\s*)?language$/i, languageCommandHandler);
+    bot.hears(/^(📖\s*)?help(\s*guide)?$/i, helpHandler);
+    bot.hears(/^(🔗\s*)?social(\s*links)?$/i, socialHandler);
+    bot.hears(/^(❌\s*)?cancel$/i, async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_support_message') {
+        return supportCancelHandler(ctx);
+      }
+      return next();
+    });
+
+    // 8. Support Input & Interactive Conversational Text Handler
+    bot.on('text', async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_support_message') {
+        const text = ctx.message?.text?.trim() || '';
+        if (text.startsWith('/')) {
+          if (text === '/cancel') {
+            return supportCancelHandler(ctx);
+          }
+          delete ctx.session.step;
+          return next();
+        }
+        return supportTextHandler(ctx);
+      }
+      return next();
+    });
+
+    // 9. Catch-all for unhandled callback queries to guarantee buttons never spin/hang
     bot.on('callback_query', async (ctx, next) => {
       try {
         await ctx.answerCbQuery();

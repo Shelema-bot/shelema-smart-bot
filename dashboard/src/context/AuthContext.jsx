@@ -5,7 +5,24 @@ import { dashboardLocales } from '../locales/dashboardLocales';
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => localStorage.getItem('shelema_bot_token'));
+  const [token, setToken] = useState(() => {
+    try {
+      if (typeof window !== 'undefined' && window.location) {
+        const params = new URLSearchParams(window.location.search);
+        const queryToken = params.get('token');
+        if (queryToken) {
+          localStorage.setItem('shelema_bot_token', queryToken);
+          // Clean the query parameter from browser address bar
+          const cleanUrl = window.location.pathname + (window.location.hash || '');
+          window.history.replaceState({}, document.title, cleanUrl);
+          return queryToken;
+        }
+      }
+    } catch (e) {
+      // Ignore URL parsing errors
+    }
+    return localStorage.getItem('shelema_bot_token');
+  });
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('shelema_bot_user');

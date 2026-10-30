@@ -104,28 +104,80 @@ test('POST /telegram-webhook handles callback_query payload safely', async () =>
   const { port } = server.address();
 
   try {
-    const mockCallback = {
-      update_id: 100002,
-      callback_query: {
-        id: 'cb_test_123',
-        from: {
-          id: 999999999,
-          first_name: 'Tester',
-          username: 'tester',
+    const callbacks = ['menu_main', 'auth_login', 'menu_login', 'menu_support', 'support_cancel'];
+    for (const data of callbacks) {
+      const mockCallback = {
+        update_id: Math.floor(Math.random() * 100000) + 1000,
+        callback_query: {
+          id: `cb_test_${data}`,
+          from: {
+            id: 8324873349,
+            first_name: 'Shelema',
+            username: 'Shelemaagari',
+          },
+          data,
         },
-        data: 'menu_main',
-      },
-    };
+      };
 
-    const res = await fetch(`http://localhost:${port}/telegram-webhook`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(mockCallback),
-    });
+      const res = await fetch(`http://localhost:${port}/telegram-webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(mockCallback),
+      });
 
-    assert.strictEqual(res.status, 200);
+      assert.strictEqual(res.status, 200);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /telegram-webhook handles text buttons for Dashboard Login and Direct Support', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const textButtons = [
+      'Dashboard Login',
+      '🔐 Dashboard Login',
+      'Direct Support',
+      '💬 Direct Support',
+      '/support I need help with CS materials',
+    ];
+
+    for (const text of textButtons) {
+      const mockUpdate = {
+        update_id: Math.floor(Math.random() * 100000) + 1000,
+        message: {
+          message_id: 60,
+          from: {
+            id: 8324873349,
+            is_bot: false,
+            first_name: 'Shelema',
+            username: 'Shelemaagari',
+          },
+          chat: {
+            id: 8324873349,
+            first_name: 'Shelema',
+            type: 'private',
+          },
+          date: Math.floor(Date.now() / 1000),
+          text,
+        },
+      };
+
+      const res = await fetch(`http://localhost:${port}/telegram-webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(mockUpdate),
+      });
+
+      assert.strictEqual(res.status, 200);
+    }
   } finally {
     server.close();
   }

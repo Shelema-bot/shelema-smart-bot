@@ -4,34 +4,180 @@ const User = require('../../models/User');
 const config = require('../../config/env');
 
 /**
- * Handle /support or /message command from subscriber
+ * Handle Direct Support command or button click
+ * Triggers interactive prompt for user input or dispatches inline message arguments
  */
 const supportCommandHandler = async (ctx) => {
-  const text = ctx.message.text;
-  const content = text.replace(/^\/(support|message)(@\w+)?\s*/i, '').trim();
-
-  if (!content) {
-    return ctx.replyWithMarkdown(
-      '📩 *Direct Administrator Support Desk*\n\nUsage: `/support <your message or question here>`\n\nYour message will be delivered directly to the administration dashboard and designated staff will reply back to you here.'
-    );
+  // Clear button loading animation if triggered via inline keyboard callback
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery('Connecting to Direct Support...');
+    } catch (e) {}
   }
+
+  // Extract content if user typed e.g. "/support My problem..." or "/message help"
+  let content = '';
+  if (ctx.message && ctx.message.text) {
+    const raw = ctx.message.text.trim();
+    if (/^\/(support|message)/i.test(raw)) {
+      content = raw.replace(/^\/(support|message)(@\w+)?\s*/i, '').trim();
+    }
+  }
+
+  // If message content was provided alongside the command, dispatch immediately
+  if (content) {
+    try {
+      await messagingService.sendMessageFromUser({
+        user: ctx.user,
+        telegramChatId: ctx.chat ? ctx.chat.id : ctx.from.id,
+        content,
+        telegramMessageId: ctx.message ? ctx.message.message_id : null,
+      });
+
+      if (ctx.session) {
+        delete ctx.session.step;
+      }
+
+      const confirmation = [
+        '✅ *Support Inquiry Dispatched!*',
+        '',
+        'Your message has been delivered directly to the administration dashboard.',
+        'Our support team will reply back to you right here in this chat.',
+      ].join('\n');
+
+      const keyboard = Markup.inlineKeyboard([
+        [
+          Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+          Markup.button.callback('💬 Send Another Message', 'menu_support'),
+        ],
+      ]);
+
+      return await ctx.replyWithMarkdown(confirmation, keyboard);
+    } catch (error) {
+      console.error('❌ [Messaging Error]:', error);
+      return await ctx.reply('⚠️ Failed to dispatch message. Please try again later.');
+    }
+  }
+
+  // If clicked via button or typed without arguments, open interactive direct support mode
+  if (ctx.session) {
+    ctx.session.step = 'awaiting_support_message';
+  }
+
+  const promptText = [
+    '💬 *Direct Administrator Support Desk*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    'Our support team is available to assist you with:',
+    '• University courses, study notes & past exams',
+    '• Bot features, account login & navigation',
+    '• General academic questions & feedback',
+    '',
+    '✍️ *Please type your support message or question below and send it.*',
+    'Your message will be delivered straight to our admin inbox.',
+    '',
+    '📞 *Official Community & Support Links:*',
+    '• Discussion & Updates: [Online Haramay Telegram](https://t.me/onlineharamay)',
+    '• Direct Administrator: @shelemaagari',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+
+  const keyboard = Markup.inlineKeyboard([
+    [
+      Markup.button.callback('❌ Cancel', 'support_cancel'),
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+    ],
+  ]);
+
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(promptText, {
+        parse_mode: 'Markdown',
+        disable_web_page_preview: true,
+        ...keyboard,
+      });
+      return;
+    } catch (e) {
+      // If message cannot be edited, fallback to fresh reply
+    }
+  }
+
+  return await ctx.replyWithMarkdown(promptText, {
+    disable_web_page_preview: true,
+    ...keyboard,
+  });
+};
+
+/**
+ * Handle text input when user is awaiting support message
+ */
+const supportTextHandler = async (ctx) => {
+  const content = ctx.message?.text?.trim() || '';
+  if (!content) return;
 
   try {
     await messagingService.sendMessageFromUser({
       user: ctx.user,
-      telegramChatId: ctx.chat.id,
+      telegramChatId: ctx.chat ? ctx.chat.id : ctx.from.id,
       content,
-      telegramMessageId: ctx.message.message_id,
+      telegramMessageId: ctx.message ? ctx.message.message_id : null,
     });
 
-    await ctx.reply(
-      '✅ *Message Delivered!*\nYour support inquiry has been forwarded to the administrator dashboard. You will receive a notification here once a reply is posted.',
-      { parse_mode: 'Markdown' }
-    );
+    if (ctx.session) {
+      delete ctx.session.step;
+    }
+
+    const confirmation = [
+      '✅ *Support Message Dispatched!*',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      `Your inquiry has been sent to our administrator inbox:`,
+      `> _"${content}"_`,
+      '',
+      'You will receive an official response right here in this chat as soon as an administrator reviews it.',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n');
+
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+        Markup.button.callback('💬 Send Another Message', 'menu_support'),
+      ],
+      [Markup.button.callback('🎓 CS Education Center', 'menu_edu')],
+    ]);
+
+    await ctx.replyWithMarkdown(confirmation, keyboard);
   } catch (error) {
     console.error('❌ [Messaging Error]:', error);
     await ctx.reply('⚠️ Failed to dispatch message. Please try again later.');
   }
+};
+
+/**
+ * Handle Cancel Support Action
+ */
+const supportCancelHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery('Support request cancelled');
+    } catch (e) {}
+  }
+
+  if (ctx.session) {
+    delete ctx.session.step;
+  }
+
+  const text = '❌ *Direct Support Session Closed.*\n\nYou can contact support at any time from the main menu.';
+  const keyboard = Markup.inlineKeyboard([
+    [Markup.button.callback('🎛️ Open Main Menu', 'menu_main')],
+  ]);
+
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+      return;
+    } catch (e) {}
+  }
+
+  await ctx.replyWithMarkdown(text, keyboard);
 };
 
 /**
@@ -42,7 +188,7 @@ const adminReplyCommandHandler = async (ctx) => {
     return ctx.reply('⛔ This command is restricted to administrators.');
   }
 
-  const text = ctx.message.text;
+  const text = ctx.message?.text || '';
   const match = text.match(/^\/adminreply\s+(\d+|[a-zA-Z0-9_-]+)\s+(.+)$/s);
 
   if (!match) {
@@ -77,5 +223,7 @@ const adminReplyCommandHandler = async (ctx) => {
 
 module.exports = {
   supportCommandHandler,
+  supportTextHandler,
+  supportCancelHandler,
   adminReplyCommandHandler,
 };

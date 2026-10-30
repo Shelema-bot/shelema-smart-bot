@@ -1,5 +1,6 @@
 const { Markup } = require('telegraf');
 const config = require('../../config/env');
+const User = require('../../models/User');
 const { generateToken } = require('../../utils/telegramAuth');
 const { getLanguageKeyboard } = require('../keyboards/language.keyboard');
 
@@ -101,9 +102,29 @@ const registerHandler = async (ctx) => {
  * Handle /login command - grants authenticated in-bot session & Web Dashboard access token
  */
 const loginHandler = async (ctx) => {
-  const user = ctx.user;
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery('🔐 Preparing Dashboard Login link...');
+    } catch (e) {}
+  }
+
+  // Retrieve user or fallback to MongoDB lookup by Telegram ID
+  let user = ctx.user;
+  if (!user && ctx.from) {
+    try {
+      user = await User.findOne({ telegramId: String(ctx.from.id) });
+    } catch (e) {}
+  }
+
   if (!user) {
-    return ctx.reply('⚠️ Please send /start first to initialize your session.');
+    const errorMsg = '⚠️ Your account could not be found. Please send /start to register.';
+    if (ctx.callbackQuery) {
+      try {
+        await ctx.editMessageText(errorMsg);
+        return;
+      } catch (e) {}
+    }
+    return ctx.reply(errorMsg);
   }
 
   // Set session state
@@ -111,6 +132,7 @@ const loginHandler = async (ctx) => {
     ctx.session.isAuthenticated = true;
     ctx.session.userId = user._id;
     ctx.session.role = user.role;
+    delete ctx.session.step;
   }
 
   const token = generateToken(user);
@@ -121,17 +143,19 @@ const loginHandler = async (ctx) => {
           ? config.telegram.webhookUrl.replace(/\/telegram-webhook\/?$/, '')
           : 'https://shelema-smart-bot.onrender.com');
 
-  const loginUrl = `${baseUrl}?token=${token}`;
+  const cleanBaseUrl = baseUrl.replace(/\/$/, '');
+  const loginUrl = `${cleanBaseUrl}?token=${token}`;
 
   const message = [
-    `🔐 *Authenticated Session Active*`,
-    ``,
-    `✅ Your in-bot session is verified as: *${user.role.toUpperCase()}*`,
+    `🔐 *Dashboard Login & Authentication*`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `✅ *Account Status:* Verified in MongoDB Atlas`,
     `👤 *User:* ${user.fullName} (@${user.username || user.telegramId})`,
     `🆔 *Telegram ID:* \`${user.telegramId}\``,
-    `⏱️ *Session Token:* Active (Valid for 7 days)`,
-    ``,
-    `You can also access the full React Web Dashboard with one click:`,
+    `🛡️ *Role:* \`${user.role.toUpperCase()}\``,
+    `⏱️ *Access Token:* Generated (Valid for 7 days)`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `Click the button below to launch the Web Dashboard with your secure session:`,
   ].join('\n');
 
   const keyboard = Markup.inlineKeyboard([
@@ -144,12 +168,19 @@ const loginHandler = async (ctx) => {
 
   if (ctx.callbackQuery) {
     try {
-      await ctx.editMessageText(message, { parse_mode: 'Markdown', ...keyboard });
+      await ctx.editMessageText(message, {
+        parse_mode: 'Markdown',
+        disable_web_page_preview: true,
+        ...keyboard,
+      });
       return;
     } catch (e) {}
   }
 
-  await ctx.replyWithMarkdown(message, keyboard);
+  await ctx.replyWithMarkdown(message, {
+    disable_web_page_preview: true,
+    ...keyboard,
+  });
 };
 
 /**
@@ -258,13 +289,15 @@ const formsHandler = async (ctx) => {
  * Handle auth_* inline callbacks
  */
 const authActionHandler = async (ctx) => {
-  const data = ctx.callbackQuery.data;
-  await ctx.answerCbQuery();
+  const data = ctx.callbackQuery?.data;
+  try {
+    await ctx.answerCbQuery();
+  } catch (e) {}
 
-  if (data === 'auth_login') {
+  if (data === 'auth_login' || data === 'login' || data === 'dashboard_login') {
     return loginHandler(ctx);
   }
-  if (data === 'auth_logout') {
+  if (data === 'auth_logout' || data === 'logout') {
     return logoutHandler(ctx);
   }
   if (data === 'auth_status') {
@@ -278,11 +311,13 @@ const authActionHandler = async (ctx) => {
  * Handle menu_* inline button callbacks
  */
 const menuActionHandler = async (ctx) => {
-  const data = ctx.callbackQuery.data;
-  await ctx.answerCbQuery();
+  const data = ctx.callbackQuery?.data;
+  try {
+    await ctx.answerCbQuery();
+  } catch (e) {}
 
   const { educationHandler } = require('./education.handler');
-  const { supportCommandHandler } = require('./messaging.handler');
+  const { supportCommandHandler, supportCancelHandler } = require('./messaging.handler');
   const profileHandler = require('./profile.handler');
   const socialHandler = require('./social.handler');
   const helpHandler = require('./help.handler');
@@ -294,12 +329,19 @@ const menuActionHandler = async (ctx) => {
     case 'menu_edu':
       return educationHandler(ctx);
     case 'menu_support':
+    case 'direct_support':
+    case 'support':
+    case 'support_start':
       return supportCommandHandler(ctx);
+    case 'support_cancel':
+      return supportCancelHandler(ctx);
     case 'menu_forms':
       return formsHandler(ctx);
     case 'menu_profile':
       return profileHandler(ctx);
     case 'menu_login':
+    case 'auth_login':
+    case 'dashboard_login':
       return loginHandler(ctx);
     case 'menu_register':
       return registerHandler(ctx);
