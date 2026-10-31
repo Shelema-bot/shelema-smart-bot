@@ -45,4 +45,25 @@ router.get('/live', footballController.getLiveMatches);
  */
 router.get('/live/:league', footballController.getLiveMatches);
 
+/**
+ * @route   GET /api/football/match/:id
+ * @desc    Get detailed stats, lineups & events for a match
+ * @access  Public
+ */
+router.get('/match/:id', footballController.getMatchDetails);
+
+/**
+ * @route   GET /api/football/poller/status
+ * @desc    Get background alert poller diagnostic status
+ * @access  Public
+ */
+router.get('/poller/status', footballController.getPollerStatus);
+
+/**
+ * @route   POST /api/football/poller/trigger
+ * @desc    Manually trigger an automated background polling cycle
+ * @access  Public
+ */
+router.post('/poller/trigger', footballController.triggerPoll);
+
 module.exports = router;

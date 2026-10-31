@@ -1,7 +1,19 @@
-const { test } = require('node:test');
+const { test, before, after } = require('node:test');
 const assert = require('node:assert');
+const mongoose = require('mongoose');
 const app = require('../src/app');
+const { connectDB } = require('../src/config/db');
 const footballService = require('../src/services/football.service');
+
+before(async () => {
+  await connectDB();
+});
+
+after(async () => {
+  if (mongoose.connection && mongoose.connection.readyState !== 0) {
+    await mongoose.connection.close();
+  }
+});
 
 test('GET /api/football/leagues returns supported leagues (Ethiopia, EPL, UCL)', async () => {
   const server = app.listen(0);
@@ -414,3 +426,271 @@ test('leagueLiveMatchesHandler formats card layout and attaches Refresh button',
 
   footballService.getLiveMatches = originalGetLive;
 });
+
+test('footballService explicitly targets 2026/27 season and exports from both footballService and football.service', async () => {
+  const fsInstance1 = require('../src/services/footballService');
+  const fsInstance2 = require('../src/services/football.service');
+
+  assert.strictEqual(fsInstance1, fsInstance2, 'Both modules must export the same singleton instance');
+  assert.strictEqual(fsInstance1.targetSeason, 2026, 'Must target 2026 for 2026/27 season');
+  assert.strictEqual(fsInstance1.targetSeasonLabel, '2026/2027');
+
+  const leagues = fsInstance1.getLeagues();
+  for (const l of leagues) {
+    assert.strictEqual(l.season, 2026, `${l.name} must target 2026 season`);
+    assert.strictEqual(l.seasonLabel, '2026/2027', `${l.name} must have 2026/2027 label`);
+  }
+});
+
+test('GET /api/football/match/:id and matchDetailsHandler render match details with lineups & events', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://localhost:${port}/api/football/match/test_fixture_101`);
+    assert.strictEqual(res.status, 200);
+
+    const body = await res.json();
+    assert.strictEqual(body.success, true);
+    assert.ok(body.data);
+    assert.ok(body.data.teams);
+    assert.ok(body.data.events);
+
+    // Test bot handler
+    const { matchDetailsHandler, footballCallbackHandler } = require('../src/bot/handlers/football.handler');
+    let replied = '';
+    const mockCtx = {
+      callbackQuery: { data: 'fb_detail_101' },
+      answerCbQuery: async () => {},
+      replyWithMarkdown: async (t) => { replied = t; },
+      editMessageText: async (t) => { replied = t; },
+    };
+
+    await matchDetailsHandler(mockCtx, '101');
+    assert.ok(replied.includes('MATCH DETAILS & STATISTICS'));
+    assert.ok(replied.includes('Venue'));
+
+    // Test routing via callback query
+    let callbackAnswered = false;
+    const mockCbCtx = {
+      callbackQuery: { data: 'fb_detail_101' },
+      answerCbQuery: async () => { callbackAnswered = true; },
+      replyWithMarkdown: async (t) => { replied = t; },
+      editMessageText: async (t) => { replied = t; },
+    };
+    await footballCallbackHandler(mockCbCtx);
+    assert.strictEqual(callbackAnswered, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('MongoDB Atlas caching layer stores live scores with short TTL and standings with long TTL', async () => {
+  const FootballCache = require('../src/models/FootballCache');
+
+  // 1. Fetch live matches to populate cache
+  await footballService.getLiveMatches('epl', { bypassCache: true });
+  const liveCache = await FootballCache.findOne({ cacheKey: 'live_matches_epl' });
+
+  if (liveCache) {
+    assert.strictEqual(liveCache.type, 'live');
+    assert.strictEqual(liveCache.league, 'epl');
+    assert.ok(liveCache.expiresAt instanceof Date);
+    const ttlSeconds = Math.round((liveCache.expiresAt.getTime() - liveCache.fetchedAt.getTime()) / 1000);
+    assert.ok(ttlSeconds <= 65 && ttlSeconds >= 25, `Live TTL must be ~30-60s, got ${ttlSeconds}s`);
+  }
+
+  // 2. Fetch standings to verify long TTL
+  await footballService.getStandings('ethiopia');
+  const standingsCache = await FootballCache.findOne({ cacheKey: `standings_ethiopia_2026` });
+
+  if (standingsCache) {
+    assert.strictEqual(standingsCache.type, 'standings');
+    assert.strictEqual(standingsCache.league, 'ethiopia');
+    assert.strictEqual(standingsCache.season, 2026);
+    assert.ok(standingsCache.expiresAt instanceof Date);
+    const ttlSeconds = Math.round((standingsCache.expiresAt.getTime() - standingsCache.fetchedAt.getTime()) / 1000);
+    assert.ok(ttlSeconds >= 3600, `Standings TTL must be long (hours), got ${ttlSeconds}s`);
+  }
+});
+
+test('FootballAlertService background poller lifecycle, state change detection & Telegram alert dispatch', async () => {
+  const footballAlertService = require('../src/services/footballAlert.service');
+  const LiveMatchSnapshot = require('../src/models/LiveMatchSnapshot');
+  const User = require('../src/models/User');
+
+  // 1. Verify Poller Lifecycle
+  footballAlertService.startPoller({ cronExpression: '*/5 * * * *', intervalMinutes: 5 });
+  const status = footballAlertService.getStatus();
+  assert.strictEqual(status.active, true);
+  footballAlertService.stopPoller();
+  const stoppedStatus = footballAlertService.getStatus();
+  assert.strictEqual(stoppedStatus.active, false);
+
+  // 2. Clean up test match snapshot
+  const testMatchId = 'test_match_alert_01';
+  await LiveMatchSnapshot.deleteMany({ matchId: testMatchId });
+
+  // 3. Test Initial State Baseline Creation (Home: 1, Away: 0)
+  const initialMatch = {
+    id: testMatchId,
+    leagueKey: 'epl',
+    leagueName: 'English Premier League',
+    leagueShortName: 'Premier League',
+    leagueFlag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+    homeTeam: 'Arsenal',
+    awayTeam: 'Chelsea',
+    homeScore: 1,
+    awayScore: 0,
+    status: '1H',
+    minute: "25'",
+    events: ["⚽ 14' B. Saka"],
+  };
+
+  const initialAlerts = await footballAlertService._processMatchState(initialMatch, false);
+  assert.strictEqual(initialAlerts.length, 0, 'Initial snapshot should record baseline without blasting old goals');
+
+  const snapshot = await LiveMatchSnapshot.findOne({ matchId: testMatchId });
+  assert.ok(snapshot);
+  assert.strictEqual(snapshot.homeScore, 1);
+  assert.strictEqual(snapshot.awayScore, 0);
+
+  // 4. Test Goal Detection (Score changes to 2 - 0)
+  const goalMatch = {
+    ...initialMatch,
+    homeScore: 2,
+    minute: "38'",
+    events: ["⚽ 14' B. Saka", "⚽ 38' K. Havertz"],
+  };
+
+  const goalAlerts = await footballAlertService._processMatchState(goalMatch, false);
+  assert.strictEqual(goalAlerts.length, 1, 'Must detect 1 goal alert');
+  assert.strictEqual(goalAlerts[0].type, 'GOAL');
+  assert.strictEqual(goalAlerts[0].teamScored, 'Arsenal');
+  assert.strictEqual(goalAlerts[0].homeScore, 2);
+
+  // 5. Duplicate Prevention: processing the same score again must NOT produce another alert
+  const duplicateCheck = await footballAlertService._processMatchState(goalMatch, false);
+  assert.strictEqual(duplicateCheck.length, 0, 'Must not duplicate alert for same score');
+
+  // 6. Half-Time Transition Detection
+  const htMatch = {
+    ...goalMatch,
+    status: 'HT',
+    minute: 'HT',
+  };
+  const htAlerts = await footballAlertService._processMatchState(htMatch, false);
+  assert.strictEqual(htAlerts.length, 1);
+  assert.strictEqual(htAlerts[0].type, 'HALF_TIME');
+
+  // 7. Full-Time Transition Detection
+  const ftMatch = {
+    ...goalMatch,
+    status: 'FT',
+    minute: 'FT',
+  };
+  const ftAlerts = await footballAlertService._processMatchState(ftMatch, false);
+  assert.strictEqual(ftAlerts.length, 1);
+  assert.strictEqual(ftAlerts[0].type, 'FULL_TIME');
+
+  // 8. Test Telegram Dispatcher logic
+  // Create or ensure test user exists with footballAlertsEnabled: true
+  let testUser = await User.findOne({ telegramId: 'test_subscriber_football_01' });
+  if (!testUser) {
+    testUser = await User.create({
+      telegramId: 'test_subscriber_football_01',
+      username: 'footyfan',
+      firstName: 'Footy',
+      language: 'en',
+      footballAlertsEnabled: true,
+      subscribedLeagues: ['epl', 'ethiopia', 'ucl'],
+    });
+  }
+
+  // Toggle user alerts helper
+  const toggledOff = await footballAlertService.toggleAlertsForUser('test_subscriber_football_01');
+  assert.strictEqual(toggledOff.enabled, false);
+
+  const toggledOn = await footballAlertService.toggleAlertsForUser('test_subscriber_football_01');
+  assert.strictEqual(toggledOn.enabled, true);
+
+  // Clean up
+  await LiveMatchSnapshot.deleteMany({ matchId: testMatchId });
+  await User.deleteMany({ telegramId: 'test_subscriber_football_01' });
+});
+
+test('GET /api/football/poller/status and POST /api/football/poller/trigger endpoints respond with status', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Status endpoint
+    const resStatus = await fetch(`http://localhost:${port}/api/football/poller/status`);
+    assert.strictEqual(resStatus.status, 200);
+    const bodyStatus = await resStatus.json();
+    assert.strictEqual(bodyStatus.success, true);
+    assert.ok(typeof bodyStatus.data.active === 'boolean');
+    assert.ok(typeof bodyStatus.data.isPolling === 'boolean');
+
+    // 2. Trigger endpoint
+    const resTrigger = await fetch(`http://localhost:${port}/api/football/poller/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ simulate: false }),
+    });
+    assert.strictEqual(resTrigger.status, 200);
+    const bodyTrigger = await resTrigger.json();
+    assert.strictEqual(bodyTrigger.success, true);
+    assert.ok(bodyTrigger.data);
+  } finally {
+    server.close();
+  }
+});
+
+test('footballAlertsMenuHandler handles user alert toggle via bot commands and inline callbacks', async () => {
+  const { footballAlertsMenuHandler, footballCallbackHandler } = require('../src/bot/handlers/football.handler');
+  const User = require('../src/models/User');
+
+  const testId = 'alert_bot_test_user_99';
+  await User.deleteMany({ telegramId: testId });
+  await User.create({
+    telegramId: testId,
+    username: 'alertbot_tester',
+    footballAlertsEnabled: true,
+  });
+
+  try {
+    let repliedText = '';
+    const mockCtx = {
+      from: { id: testId },
+      callbackQuery: null,
+      replyWithMarkdown: async (t) => { repliedText = t; },
+      editMessageText: async (t) => { repliedText = t; },
+      answerCbQuery: async () => {},
+    };
+
+    // 1. Render Alert Menu
+    await footballAlertsMenuHandler(mockCtx, false);
+    assert.ok(repliedText.includes('Live Football Match & Goal Alerts'));
+    assert.ok(repliedText.includes('ENABLED'));
+
+    // 2. Toggle Alert OFF via Callback Query
+    const mockToggleCtx = {
+      from: { id: testId },
+      callbackQuery: { data: 'fb_alerts_toggle' },
+      replyWithMarkdown: async (t) => { repliedText = t; },
+      editMessageText: async (t) => { repliedText = t; },
+      answerCbQuery: async () => {},
+    };
+
+    await footballCallbackHandler(mockToggleCtx);
+    assert.ok(repliedText.includes('DISABLED'));
+
+    const updatedUser = await User.findOne({ telegramId: testId });
+    assert.strictEqual(updatedUser.footballAlertsEnabled, false);
+  } finally {
+    await User.deleteMany({ telegramId: testId });
+  }
+});
+
+

@@ -3,6 +3,7 @@ const config = require('./config/env');
 const { connectDB } = require('./config/db');
 const { initBot, stopBot } = require('./bot');
 const { seedEducationData } = require('./seeds/educationSeeds');
+const footballAlertService = require('./services/footballAlert.service');
 
 const PORT = config.port;
 
@@ -11,12 +12,6 @@ let server;
 const startServer = async () => {
   // Connect to MongoDB Atlas
   await connectDB();
-
-  // Initialize verified universities and CS curricula seed data
-  await seedEducationData();
-
-  // Initialize Telegram Bot service
-  await initBot();
 
   server = app.listen(PORT, () => {
     console.log('====================================================');
@@ -27,6 +22,19 @@ const startServer = async () => {
     console.log('====================================================');
   });
 
+  // Initialize Telegram Bot service
+  await initBot();
+
+  // Start background football live match & goal alert poller (2026/27 season)
+  if (config.football?.pollerEnabled !== false) {
+    footballAlertService.startPoller();
+  }
+
+  // Initialize verified universities and CS curricula seed data (non-blocking)
+  seedEducationData().catch((seedErr) => {
+    console.error('❌ [Education Seeds Error]:', seedErr.message);
+  });
+
   return server;
 };
 
@@ -34,6 +42,7 @@ const startServer = async () => {
 const gracefulShutdown = (signal) => {
   console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
   stopBot();
+  footballAlertService.stopPoller();
   if (server) {
     server.close(() => {
       console.log('HTTP server closed.');

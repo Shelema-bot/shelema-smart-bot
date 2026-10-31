@@ -44,6 +44,16 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    // Football Center Live Alert Subscriptions
+    footballAlertsEnabled: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+    subscribedLeagues: {
+      type: [String],
+      default: ['ethiopia', 'epl', 'ucl'],
+    },
     // Educational preferences (Computer Science Education Center)
     selectedUniversity: {
       type: mongoose.Schema.Types.ObjectId,

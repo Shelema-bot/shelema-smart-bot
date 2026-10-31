@@ -22,7 +22,7 @@ const footballCacheSchema = new mongoose.Schema(
     type: {
       type: String,
       required: true,
-      enum: ['standings', 'matches', 'topscorers', 'league_info', 'live'],
+      enum: ['standings', 'matches', 'topscorers', 'league_info', 'live', 'details'],
       index: true,
     },
     data: {

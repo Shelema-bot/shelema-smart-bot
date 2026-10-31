@@ -55,6 +55,7 @@ const {
 const {
   footballMenuHandler,
   leagueLiveMatchesHandler,
+  footballAlertsMenuHandler,
   footballCallbackHandler,
 } = require('./handlers/football.handler');
 
@@ -135,6 +136,8 @@ const initBot = async () => {
     bot.command('standings', footballMenuHandler);
     bot.command('fixtures', footballMenuHandler);
     bot.command('live', (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
+    bot.command('footballalerts', (ctx) => footballAlertsMenuHandler(ctx, false));
+    bot.command('alerts', (ctx) => footballAlertsMenuHandler(ctx, false));
 
     // 9. Explicit & Inline Keyboard Action Callbacks
     bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
@@ -277,12 +280,14 @@ const initBot = async () => {
       }
 
       bot
-        .launch({
-          dropPendingUpdates: true,
-        })
-        .then(() => {
-          console.log('🤖 [Telegram Bot] Long-polling successfully launched and listening for updates.');
-        })
+        .launch(
+          {
+            dropPendingUpdates: true,
+          },
+          () => {
+            console.log(`🤖 [Telegram Bot] Long-polling successfully launched for @${bot.botInfo?.username || 'bot'} and listening for updates.`);
+          }
+        )
         .catch((err) => {
           console.error(`❌ [Telegram Bot] Polling launch error:`, err.message);
         });

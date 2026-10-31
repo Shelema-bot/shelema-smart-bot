@@ -14,6 +14,12 @@ if (!fs.existsSync(uploadDir)) {
  * Creates physical educational document files and inserts LearningResource records
  */
 const seedUniversityDocuments = async () => {
+  const existingCount = await LearningResource.countDocuments();
+  if (existingCount >= 10) {
+    console.log(`✅ [Document Ingestion] University documents already populated (${existingCount} documents in catalog).`);
+    return;
+  }
+
   console.log('📚 [Document Ingestion] Populating university documents from official websites & Telegram channels...');
 
   const adminUser = await User.findOne({ role: 'admin' });

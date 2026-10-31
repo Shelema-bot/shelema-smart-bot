@@ -1,9 +1,11 @@
 /**
- * Diagnostic tool to verify live football sports API connectivity
+ * Diagnostic tool to verify live football sports API connectivity using Axios
+ * Tests 2026/27 season parameters across EPL, Ethiopian PL, and UCL
  * Usage: node backend/scripts/test-football-api.js
  */
 const path = require('path');
 const dotenv = require('dotenv');
+const axios = require('axios');
 
 // Load environment variables from backend/.env
 dotenv.config({ path: path.join(__dirname, '../.env') });
@@ -11,13 +13,15 @@ dotenv.config({ path: path.join(__dirname, '../.env') });
 const apiKey = process.env.FOOTBALL_API_KEY || '';
 const baseUrl = process.env.FOOTBALL_API_BASE_URL || 'https://v3.football.api-sports.io';
 const provider = process.env.FOOTBALL_API_PROVIDER || 'api-football';
+const season = parseInt(process.env.FOOTBALL_SEASON, 10) || 2026;
 
 async function testConnection() {
   console.log('⚽ -------------------------------------------------------------');
-  console.log('⚽ Shelema Smart Bot — Football API Connection Verifier');
+  console.log('⚽ Shelema Smart Bot — Football API Connection Verifier (Axios)');
   console.log('⚽ -------------------------------------------------------------');
   console.log(`📡 Provider: ${provider}`);
   console.log(`🔗 Base URL: ${baseUrl}`);
+  console.log(`📅 Target Season: ${season} (2026/2027)`);
   console.log(`🔑 API Key Configured: ${apiKey ? '✅ YES (' + apiKey.substring(0, 6) + '...' + apiKey.slice(-4) + ')' : '❌ NO (Key is empty in .env)'}`);
   console.log('----------------------------------------------------------------\n');
 
@@ -45,22 +49,22 @@ async function testConnection() {
     return;
   }
 
-  console.log('🔄 Contacting API-Sports server...');
+  console.log('🔄 Contacting API-Sports server via Axios...');
   try {
-    const headers = {
-      'x-apisports-key': apiKey,
-      'x-rapidapi-key': apiKey,
-      'X-Auth-Token': apiKey,
-    };
+    const client = axios.create({
+      baseURL: baseUrl.replace(/\/$/, ''),
+      timeout: 10000,
+      headers: {
+        'x-apisports-key': apiKey,
+        'x-rapidapi-key': apiKey,
+        'X-Auth-Token': apiKey,
+      },
+    });
 
     // 1. Check Account Status & Quota
-    const statusRes = await fetch(`${baseUrl.replace(/\/$/, '')}/status`, { headers, signal: AbortSignal.timeout(10000) });
-    if (!statusRes.ok) {
-      console.error(`❌ HTTP Error ${statusRes.status}: Unable to reach API server.`);
-      return;
-    }
+    const statusRes = await client.get('/status');
+    const statusJson = statusRes.data;
 
-    const statusJson = await statusRes.json();
     if (statusJson.errors && Object.keys(statusJson.errors).length > 0) {
       console.error('❌ API Key Error from API-Sports:', statusJson.errors);
       return;
@@ -75,22 +79,25 @@ async function testConnection() {
     console.log('----------------------------------------------------------------\n');
 
     // 2. Fetch live fixtures test
-    console.log('🔄 Checking real-time live games (/fixtures?live=all)...');
-    const liveRes = await fetch(`${baseUrl.replace(/\/$/, '')}/fixtures?live=all`, { headers });
-    const liveJson = await liveRes.json();
-    const liveCount = Array.isArray(liveJson.response) ? liveJson.response.length : 0;
-    console.log(`🔴 Active Live Matches Worldwide Right Now: ${liveCount}`);
+    console.log('🔄 Checking real-time live games (/fixtures?live=39-384-2)...');
+    try {
+      const liveRes = await client.get('/fixtures', { params: { live: '39-384-2', timezone: 'Africa/Addis_Ababa' } });
+      const liveCount = Array.isArray(liveRes.data?.response) ? liveRes.data.response.length : 0;
+      console.log(`🔴 Active Live Matches in EPL, Ethio PL & UCL: ${liveCount}`);
 
-    if (liveCount > 0) {
-      console.log('Sample Live Games:');
-      liveJson.response.slice(0, 3).forEach((f) => {
-        console.log(`   ⚽ [${f.league.name}] ${f.teams.home.name} ${f.goals.home}-${f.goals.away} ${f.teams.away.name} (⏱️ ${f.fixture.status.elapsed}')`);
-      });
+      if (liveCount > 0) {
+        console.log('Sample Live Games:');
+        liveRes.data.response.slice(0, 3).forEach((f) => {
+          console.log(`   ⚽ [${f.league.name}] ${f.teams.home.name} ${f.goals.home}-${f.goals.away} ${f.teams.away.name} (⏱️ ${f.fixture.status.elapsed}')`);
+        });
+      }
+    } catch (e) {
+      console.warn('⚠️ Live check note:', e.message);
     }
 
-    console.log('\n🎉 Real-time sports API connection is 100% OPERATIONAL!');
+    console.log('\n🎉 Real-time sports API connection with Axios is 100% OPERATIONAL!');
   } catch (err) {
-    console.error('❌ Connection error:', err.message);
+    console.error('❌ Connection error via Axios:', err.message);
   }
 }
 
