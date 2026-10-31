@@ -216,7 +216,7 @@ class FootballService {
         league,
         season: league.season,
         matches: cached.data,
-        timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+        timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
         lastUpdated: cached.fetchedAt,
       };
     }
@@ -251,7 +251,7 @@ class FootballService {
             league,
             season: league.season,
             matches: parsed,
-            timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+            timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
             lastUpdated: new Date(),
           };
         }
@@ -269,7 +269,7 @@ class FootballService {
       league,
       season: league.season,
       matches: fallbackMatches,
-      timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+      timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
       lastUpdated: new Date(),
     };
   }
@@ -371,7 +371,7 @@ class FootballService {
           hasLiveMatches: Array.isArray(cached.data) && cached.data.length > 0,
           count: Array.isArray(cached.data) ? cached.data.length : 0,
           matches: cached.data || [],
-          timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+          timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
           lastUpdated: cached.fetchedAt,
         };
       }
@@ -433,7 +433,7 @@ class FootballService {
             hasLiveMatches: parsedLive.length > 0,
             count: parsedLive.length,
             matches: parsedLive,
-            timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+            timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
             lastUpdated: new Date(),
           };
         }
@@ -455,7 +455,7 @@ class FootballService {
       hasLiveMatches: fallbackMatches.length > 0,
       count: fallbackMatches.length,
       matches: fallbackMatches,
-      timezone: 'Europe/Paris (CET) • Africa/Addis_Ababa (EAT)',
+      timezone: 'America/New_York (ET) • Africa/Addis_Ababa (EAT)',
       lastUpdated: new Date(),
     };
   }
