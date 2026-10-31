@@ -263,10 +263,11 @@ const initBot = async () => {
 
       console.log(`📡 [Telegram Bot] Configuring Webhook mode: ${webhookEndpoint}`);
       try {
+        bot.botInfo = await bot.telegram.getMe();
         await bot.telegram.setWebhook(webhookEndpoint, {
           drop_pending_updates: false,
         });
-        console.log(`✅ [Telegram Bot] Webhook successfully registered with Telegram servers.`);
+        console.log(`✅ [Telegram Bot] Webhook successfully registered for @${bot.botInfo?.username} with Telegram servers.`);
       } catch (webhookErr) {
         console.error(`❌ [Telegram Bot] Failed to register webhook:`, webhookErr.message);
       }
@@ -274,7 +275,7 @@ const initBot = async () => {
     } else {
       // Local development polling: first remove any active webhook to prevent 409 Conflict
       try {
-        await bot.telegram.deleteWebhook({ drop_pending_updates: true });
+        await bot.telegram.deleteWebhook({ drop_pending_updates: false });
       } catch (delErr) {
         // Ignore deletion errors if no webhook was registered
       }
@@ -282,7 +283,7 @@ const initBot = async () => {
       bot
         .launch(
           {
-            dropPendingUpdates: true,
+            dropPendingUpdates: false,
           },
           () => {
             console.log(`🤖 [Telegram Bot] Long-polling successfully launched for @${bot.botInfo?.username || 'bot'} and listening for updates.`);
@@ -302,10 +303,24 @@ const initBot = async () => {
 
 const getBot = () => bot;
 
+const syncWebhook = async (targetUrl) => {
+  if (!bot) return { success: false, message: 'Bot not initialized' };
+  const rawUrl = targetUrl || config.telegram.webhookUrl || 'https://shelema-smart-bot.onrender.com/telegram-webhook';
+  let endpoint = rawUrl.trim();
+  if (!endpoint.endsWith('/telegram-webhook')) {
+    endpoint = `${endpoint.replace(/\/$/, '')}/telegram-webhook`;
+  }
+  await bot.telegram.setWebhook(endpoint, { drop_pending_updates: false });
+  const info = await bot.telegram.getWebhookInfo();
+  return { success: true, endpoint, info };
+};
+
 const stopBot = () => {
   if (bot) {
     console.log('🛑 [Telegram Bot] Stopping bot...');
-    bot.stop('SIGTERM');
+    try {
+      bot.stop('SIGTERM');
+    } catch (e) {}
   }
 };
 
@@ -313,5 +328,6 @@ module.exports = {
   bot,
   initBot,
   getBot,
+  syncWebhook,
   stopBot,
 };

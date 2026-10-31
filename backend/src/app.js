@@ -3,7 +3,7 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const config = require('./config/env');
-const { getBot } = require('./bot');
+const { getBot, syncWebhook } = require('./bot');
 const apiRoutes = require('./routes');
 const notFoundHandler = require('./middlewares/notFound.middleware');
 const errorHandler = require('./middlewares/error.middleware');
@@ -23,15 +23,39 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // 2. Telegram Webhook Endpoints
-// GET for browser diagnostics and uptime checks
-app.get('/telegram-webhook', (req, res) => {
+// GET for browser diagnostics and live webhook status
+app.get('/telegram-webhook', async (req, res) => {
+  let webhookInfo = null;
+  const bot = getBot();
+  if (bot && bot.telegram) {
+    try {
+      webhookInfo = await bot.telegram.getWebhookInfo();
+    } catch (e) {
+      webhookInfo = { error: e.message };
+    }
+  }
+
   res.status(200).json({
     status: 'ok',
     mode: 'webhook',
+    connectionMode: config.telegram.webhookUrl ? 'webhook' : 'polling',
     service: 'Shelema Smart Bot Telegram Webhook Endpoint',
-    botInitialized: Boolean(getBot()),
+    botInitialized: Boolean(bot),
+    botUsername: bot?.botInfo?.username || 'ShelemaSmartBot',
+    webhookInfo,
     timestamp: new Date().toISOString(),
   });
+});
+
+// POST to re-sync or manually set the Telegram webhook
+app.post('/api/bot/sync-webhook', async (req, res) => {
+  try {
+    const { webhookUrl } = req.body || {};
+    const result = await syncWebhook(webhookUrl);
+    res.status(200).json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 // POST to receive updates from Telegram servers
