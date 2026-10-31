@@ -13,8 +13,13 @@ const {
 } = require('./handlers/core.handler');
 const { languageCommandHandler, languageCallbackHandler } = require('./handlers/language.handler');
 const profileHandler = require('./handlers/profile.handler');
-const socialHandler = require('./handlers/social.handler');
+const { socialHandler, channelsHandler } = require('./handlers/social.handler');
 const helpHandler = require('./handlers/help.handler');
+const {
+  aiCommandHandler,
+  aiTextHandler,
+  aiCancelHandler,
+} = require('./handlers/ai.handler');
 const {
   educationHandler,
   universitiesHandler,
@@ -35,6 +40,7 @@ const {
   supportTextHandler,
   supportCancelHandler,
   adminReplyCommandHandler,
+  contactHandler,
 } = require('./handlers/messaging.handler');
 const {
   formCallbackHandler,
@@ -89,13 +95,23 @@ const initBot = async () => {
     bot.command('language', languageCommandHandler);
     bot.command('lang', languageCommandHandler);
     bot.command('help', helpHandler);
-    bot.command('social', socialHandler);
+    bot.command('social', channelsHandler);
+    bot.command('channels', channelsHandler);
+    bot.command('channel', channelsHandler);
 
-    // 4. Direct Messaging / Support Commands
+    // 4. Built-in AI Assistant & Tutor Commands
+    bot.command('ai', aiCommandHandler);
+    bot.command('ask', aiCommandHandler);
+
+    // 5. Direct Messaging, Administrator Contact & Support Commands
+    bot.command('contact', contactHandler);
     bot.command('support', supportCommandHandler);
     bot.command('message', supportCommandHandler);
     bot.command('adminreply', adminReplyCommandHandler);
     bot.command('cancel', async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_ai_query') {
+        return aiCancelHandler(ctx);
+      }
       if (ctx.session?.step === 'awaiting_result_query') {
         return resultCancelHandler(ctx);
       }
@@ -143,6 +159,10 @@ const initBot = async () => {
     bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
     bot.action(['register', 'auth_register', 'menu_register'], registerHandler);
     bot.action(['logout', 'auth_logout'], logoutHandler);
+    bot.action(['ai', 'menu_ai', 'ask_ai'], aiCommandHandler);
+    bot.action('ai_cancel', aiCancelHandler);
+    bot.action(['contact', 'menu_contact'], contactHandler);
+    bot.action(['channels', 'menu_channels', 'social', 'menu_social'], channelsHandler);
     bot.action(['support', 'direct_support', 'menu_support', 'support_start'], supportCommandHandler);
     bot.action('support_cancel', supportCancelHandler);
     bot.action(['result', 'menu_result', 'check_result', 'edu_result'], checkResultPromptHandler);
@@ -161,6 +181,9 @@ const initBot = async () => {
     bot.hears(/^(🔐\s*)?dashboard\s*login$/i, loginHandler);
     bot.hears(/^(🔐\s*)?login$/i, loginHandler);
     bot.hears(/^(📝\s*)?register(\s*account)?$/i, registerHandler);
+    bot.hears(/^(🤖\s*)?(ai(\s*assistant)?|ask\s*ai)$/i, aiCommandHandler);
+    bot.hears(/^(📞\s*)?(contact(\s*admin)?)$/i, contactHandler);
+    bot.hears(/^(📢\s*)?channels?(\s*(&|and)?\s*repos?)?$/i, channelsHandler);
     bot.hears(/^(💬\s*)?(direct\s*)?support$/i, supportCommandHandler);
     bot.hears(/^(📊\s*|🎓\s*)?(check\s*)?results?$/i, checkResultPromptHandler);
     bot.hears(/^(⚽\s*)?football(\s*center)?$/i, footballMenuHandler);
@@ -173,8 +196,11 @@ const initBot = async () => {
     bot.hears(/^(🎛️\s*)?(main\s*)?menu$/i, menuHandler);
     bot.hears(/^(🌐\s*)?(change\s*)?language$/i, languageCommandHandler);
     bot.hears(/^(📖\s*)?help(\s*guide)?$/i, helpHandler);
-    bot.hears(/^(🔗\s*)?social(\s*links)?$/i, socialHandler);
+    bot.hears(/^(🔗\s*)?social(\s*links)?$/i, channelsHandler);
     bot.hears(/^(❌\s*)?cancel$/i, async (ctx, next) => {
+      if (ctx.session?.step === 'awaiting_ai_query') {
+        return aiCancelHandler(ctx);
+      }
       if (ctx.session?.step === 'awaiting_result_query') {
         return resultCancelHandler(ctx);
       }
@@ -189,7 +215,7 @@ const initBot = async () => {
       return next();
     });
 
-    // 10. Interactive Conversational Text Handler (Results, Dynamic Forms & Support Inquiries)
+    // 11. Interactive Conversational Text Handler (Results, Dynamic Forms, Support & AI Inquiries)
     bot.on('text', async (ctx, next) => {
       // Priority 1: Student Academic Result Inquiry
       if (ctx.session?.step === 'awaiting_result_query') {
@@ -231,6 +257,19 @@ const initBot = async () => {
           return next();
         }
         return supportTextHandler(ctx);
+      }
+
+      // Priority 4: Interactive AI Assistant Inquiries
+      if (ctx.session?.step === 'awaiting_ai_query') {
+        const text = ctx.message?.text?.trim() || '';
+        if (text.startsWith('/')) {
+          if (text === '/cancel') {
+            return aiCancelHandler(ctx);
+          }
+          delete ctx.session.step;
+          return next();
+        }
+        return aiTextHandler(ctx);
       }
 
       return next();

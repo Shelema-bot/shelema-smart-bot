@@ -1,16 +1,7 @@
-const { Markup } = require('telegraf');
+const { buildLanguageKeyboard } = require('../handlers/language.handler');
 
-/**
- * Returns inline keyboard for language selection
- */
-const getLanguageKeyboard = () => {
-  return Markup.inlineKeyboard([
-    [
-      Markup.button.callback('🌳 Afaan Oromo', 'lang_om'),
-      Markup.button.callback('🇪🇹 አማርኛ', 'lang_am'),
-    ],
-    [Markup.button.callback('🇬🇧 English', 'lang_en')],
-  ]);
+const getLanguageKeyboard = (currentLang = 'en') => {
+  return buildLanguageKeyboard(currentLang);
 };
 
 module.exports = {

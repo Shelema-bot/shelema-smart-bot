@@ -36,7 +36,7 @@ const config = {
     provider: process.env.FOOTBALL_API_PROVIDER || 'api-football',
     apiKey: process.env.FOOTBALL_API_KEY || '',
     baseUrl: process.env.FOOTBALL_API_BASE_URL || 'https://v3.football.api-sports.io',
-    timezone: process.env.FOOTBALL_TIMEZONE || 'Europe/Paris',
+    timezone: process.env.FOOTBALL_TIMEZONE || 'America/New_York',
     season: parseInt(process.env.FOOTBALL_SEASON, 10) || 2026,
     cacheTtlSeconds: parseInt(process.env.FOOTBALL_CACHE_TTL_SECONDS, 10) || 300,
     liveCacheTtlSeconds: parseInt(process.env.FOOTBALL_LIVE_CACHE_TTL_SECONDS, 10) || 60,

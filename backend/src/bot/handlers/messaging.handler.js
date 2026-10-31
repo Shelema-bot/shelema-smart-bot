@@ -223,9 +223,86 @@ const adminReplyCommandHandler = async (ctx) => {
   }
 };
 
+/**
+ * Handle /contact command or "📞 Contact Admin" button
+ * Fetches administrator profile from MongoDB Atlas and displays direct support routing
+ */
+const contactHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery();
+    } catch (e) {}
+  }
+
+  let adminUser = null;
+  try {
+    adminUser = await User.findOne({ role: 'admin' }).lean();
+  } catch (err) {
+    console.warn('⚠️ [Contact Handler] Admin lookup note:', err.message);
+  }
+
+  const adminName = adminUser?.firstName
+    ? `${adminUser.firstName} ${adminUser.lastName || ''}`.trim()
+    : 'Shelema Agari';
+  const adminEmail = adminUser?.email || config.auth?.adminEmail || 'shelemaagari@gmail.com';
+  const adminUsername = adminUser?.username ? `@${adminUser.username}` : '@shelemaagari';
+  const portfolioUrl = config.social?.portfolioUrl || 'https://shelema-bot.github.io/portfolio/';
+  const telegramChannel = config.social?.telegramChannelUrl || 'https://t.me/ijoolleeortodoksii';
+  const communityGroup = 'https://t.me/onlineharamay';
+
+  const textLines = [
+    '📞 *ADMINISTRATOR CONTACT & SUPPORT ROUTING*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    'Reach out directly to the platform administrator and support team:',
+    '',
+    `👤 *Lead Administrator:* ${adminName}`,
+    `📧 *Official Email:* \`${adminEmail}\``,
+    `💬 *Direct Telegram Handle:* ${adminUsername}`,
+    `📢 *Official Announcements:* [@ijoolleeortodoksii](${telegramChannel})`,
+    `👥 *Student Support Forum:* [@onlineharamay](${communityGroup})`,
+    `🌐 *Portfolio & Profile:* [shelema-bot.github.io](${portfolioUrl})`,
+    '',
+    '🛠️ *Support Routing Options:*',
+    '• ✍️ Send a direct ticket: Click *💬 Message Support* or type `/support <message>`',
+    '• 🤖 Quick AI answers: Use `/ai <question>` for instant automated assistance',
+    '• 📋 Report an issue or feedback: Use `/forms`',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ];
+
+  const keyboard = Markup.inlineKeyboard([
+    [
+      Markup.button.callback('💬 Message Support', 'menu_support'),
+      Markup.button.url('✈️ Direct Chat', `https://t.me/${adminUsername.replace('@', '')}`),
+    ],
+    [
+      Markup.button.callback('📢 Channels & Repos', 'menu_channels'),
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+    ],
+  ]);
+
+  const messageText = textLines.join('\n');
+
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(messageText, {
+        parse_mode: 'Markdown',
+        disable_web_page_preview: true,
+        ...keyboard,
+      });
+      return;
+    } catch (e) {}
+  }
+
+  return await ctx.replyWithMarkdown(messageText, {
+    disable_web_page_preview: true,
+    ...keyboard,
+  });
+};
+
 module.exports = {
   supportCommandHandler,
   supportTextHandler,
   supportCancelHandler,
   adminReplyCommandHandler,
+  contactHandler,
 };

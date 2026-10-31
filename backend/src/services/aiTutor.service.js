@@ -143,9 +143,15 @@ ${contextBlock || 'No specific course or university selected. Providing general 
         courseCode: course ? course.courseCode : null,
       };
     } catch (error) {
-      console.error('❌ [AI Tutor Error]:', error.message);
+      console.warn('⚠️ [AI Tutor Warning]:', error.message);
+      let fallback = `🤖 *Shelema AI Assistant Notice*\n\nI received your query: "${query}".\n\n`;
+      if (language === 'om') {
+        fallback += `Tajaajilli AI yeroo ammaa kanatti haaromfamaa jira. Maaloo daqiiqaa muraasa booda irra deebi'ii yaali, yookiin gargaarsa dabalataaf /support fayyadami.`;
+      } else {
+        fallback += `The AI service is currently reconnecting with cloud models. Please try your prompt again in a moment, or reach out to direct support via /support or /contact for immediate assistance.`;
+      }
       return {
-        answer: `⚠️ AI Tutor encountered an error: ${error.message}. Please try again shortly.`,
+        answer: fallback,
         sourcesUsed: [],
         isGrounded: false,
         language,

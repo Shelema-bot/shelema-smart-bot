@@ -37,7 +37,11 @@ const startHandler = async (ctx) => {
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
     ],
     [
+      Markup.button.callback('🤖 AI Assistant', 'menu_ai'),
       Markup.button.callback('💬 Direct Support', 'menu_support'),
+    ],
+    [
+      Markup.button.callback('📞 Contact Admin', 'menu_contact'),
       Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
     ],
     [
@@ -45,7 +49,7 @@ const startHandler = async (ctx) => {
       Markup.button.callback('🌐 Change Language', 'menu_language'),
     ],
     [
-      Markup.button.callback('🔗 Social Links', 'menu_social'),
+      Markup.button.callback('📢 Channels & Repos', 'menu_channels'),
       Markup.button.callback('📖 Help Guide', 'menu_help'),
     ],
   ]);
@@ -387,7 +391,11 @@ const menuHandler = async (ctx) => {
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
     ],
     [
+      Markup.button.callback('🤖 AI Assistant', 'menu_ai'),
       Markup.button.callback('💬 Direct Support', 'menu_support'),
+    ],
+    [
+      Markup.button.callback('📞 Contact Admin', 'menu_contact'),
       Markup.button.callback('🔐 Dashboard Login', 'auth_login'),
     ],
     [
@@ -395,7 +403,7 @@ const menuHandler = async (ctx) => {
       Markup.button.callback('🌐 Language', 'menu_language'),
     ],
     [
-      Markup.button.callback('🔗 Social Links', 'menu_social'),
+      Markup.button.callback('📢 Channels & Repos', 'menu_channels'),
       Markup.button.callback('📖 Help Guide', 'menu_help'),
     ],
   ]);
@@ -487,6 +495,26 @@ const menuActionHandler = async (ctx) => {
       return supportCommandHandler(ctx);
     case 'support_cancel':
       return supportCancelHandler(ctx);
+    case 'menu_ai':
+    case 'ai': {
+      const { aiCommandHandler } = require('./ai.handler');
+      return aiCommandHandler(ctx);
+    }
+    case 'ai_cancel': {
+      const { aiCancelHandler } = require('./ai.handler');
+      return aiCancelHandler(ctx);
+    }
+    case 'menu_contact':
+    case 'contact': {
+      const { contactHandler } = require('./messaging.handler');
+      return contactHandler(ctx);
+    }
+    case 'menu_channels':
+    case 'channels':
+    case 'menu_social': {
+      const { channelsHandler } = require('./social.handler');
+      return channelsHandler(ctx);
+    }
     case 'menu_forms':
       return formsHandler(ctx);
     case 'menu_profile':

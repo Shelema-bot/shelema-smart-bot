@@ -17,7 +17,7 @@ const footballMenuHandler = async (ctx) => {
     '━━━━━━━━━━━━━━━━━━━━━━━━━',
     'Stay updated with real-time standings, live match tracking, fixtures, and top goalscorers for the 2026/27 season.',
     '',
-    '🕒 *Kickoff times in European Time (CET) • EAT secondary*.',
+    '🕒 *Kickoff times in USA Eastern Time (ET) • EAT secondary*.',
     '',
     '🏆 *Select a League or view all live fixtures:*',
     '━━━━━━━━━━━━━━━━━━━━━━━━━',
@@ -68,7 +68,7 @@ const leagueSubMenuHandler = async (ctx, leagueKey) => {
     `${league.flag} *${league.name}*`,
     '━━━━━━━━━━━━━━━━━━━━━━━━━',
     `ℹ️ *Overview:* ${league.description}`,
-    `🕒 *Timezone:* \`Europe/Paris (CET) • Africa/Addis_Ababa (EAT)\``,
+    `🕒 *Timezone:* \`America/New_York (ET) • Africa/Addis_Ababa (EAT)\``,
     '',
     'Select what you want to check below:',
     '━━━━━━━━━━━━━━━━━━━━━━━━━',
@@ -218,7 +218,7 @@ const leagueMatchesHandler = async (ctx, leagueKey) => {
     const lines = [
       `${league.flag} *${league.shortName} — Scores & Fixtures*`,
       '━━━━━━━━━━━━━━━━━━━━━━━━━',
-      '🕒 *Kickoff times in European Time (CET) • EAT secondary*',
+      '🕒 *Kickoff times in USA Eastern Time (ET) • EAT secondary*',
       '',
     ];
 
@@ -409,12 +409,12 @@ const leagueLiveMatchesHandler = async (ctx, leagueKey = 'all') => {
     const matches = result.matches || [];
     const hasLive = result.hasLiveMatches && matches.length > 0;
 
-    const timeCET = new Date().toLocaleTimeString('en-GB', {
-      timeZone: 'Europe/Paris',
+    const timeET = new Date().toLocaleTimeString('en-US', {
+      timeZone: 'America/New_York',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false,
+      hour12: true,
     });
     const timeEAT = new Date().toLocaleTimeString('en-GB', {
       timeZone: 'Africa/Addis_Ababa',
@@ -428,8 +428,8 @@ const leagueLiveMatchesHandler = async (ctx, leagueKey = 'all') => {
       '🔴 *LIVE MATCH TRACKER* ⚽',
       '━━━━━━━━━━━━━━━━━━━━━━━━━',
       `🏆 *Coverage:* ${leagueTitle}`,
-      `🕒 *Timezone:* \`Europe/Paris (CET) • Africa/Addis_Ababa (EAT)\``,
-      `⏱️ *Last Synced:* \`${timeCET} CET (${timeEAT} EAT)\` • *TTL:* \`60s\``,
+      `🕒 *Timezone:* \`America/New_York (ET) • Africa/Addis_Ababa (EAT)\``,
+      `⏱️ *Last Synced:* \`${timeET} ET (${timeEAT} EAT)\` • *TTL:* \`60s\``,
       '',
     ];
 

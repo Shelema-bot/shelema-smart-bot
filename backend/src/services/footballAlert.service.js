@@ -376,7 +376,7 @@ class FootballAlertService {
     }
 
     textLines.push('━━━━━━━━━━━━━━━━━━━━━━━━━');
-    textLines.push('🕒 _Kickoff times in CET • EAT secondary_');
+    textLines.push('🕒 _Kickoff times in ET (USA Eastern Time) • EAT secondary_');
 
     const messageText = textLines.join('\n');
 

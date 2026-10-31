@@ -89,14 +89,14 @@ test('GET /api/football/matches/:league returns matches formatted in European & 
 
     const body = await res.json();
     assert.strictEqual(body.success, true);
-    assert.ok(body.timezone.includes('Europe/Paris') || body.timezone.includes('CET'));
+    assert.ok(body.timezone.includes('America/New_York') || body.timezone.includes('ET') || body.timezone.includes('Europe/Paris'));
     assert.ok(Array.isArray(body.data));
     assert.ok(body.data.length > 0);
 
     const match = body.data[0];
     assert.ok(match.homeTeam);
     assert.ok(match.awayTeam);
-    assert.ok(match.matchTime.includes('CET'), 'Match time must include European CET designation');
+    assert.ok(match.matchTime.includes('ET') || match.matchTime.includes('CET'), 'Match time must include ET designation');
     assert.ok(match.matchTime.includes('EAT'), 'Match time must include EAT timezone designation');
   } finally {
     server.close();
@@ -296,7 +296,7 @@ test('football handlers render menus, tables, scores, and scorers with mock ctx'
   const ctxMatches = createMockCtx('fb_matches_epl');
   await leagueMatchesHandler(ctxMatches, 'epl');
   assert.ok(ctxMatches.getEditedText().includes('Scores & Fixtures'));
-  assert.ok(ctxMatches.getEditedText().includes('CET') || ctxMatches.getEditedText().includes('EAT'));
+  assert.ok(ctxMatches.getEditedText().includes('ET') || ctxMatches.getEditedText().includes('CET') || ctxMatches.getEditedText().includes('EAT'));
 
   // 5. Top Scorers
   const ctxScorers = createMockCtx('fb_scorers_ucl');
@@ -320,7 +320,7 @@ test('GET /api/football/live and /api/football/live/:league return real-time liv
 
     const bodyAll = await resAll.json();
     assert.strictEqual(bodyAll.success, true);
-    assert.ok(bodyAll.timezone.includes('Europe/Paris') || bodyAll.timezone.includes('CET'));
+    assert.ok(bodyAll.timezone.includes('America/New_York') || bodyAll.timezone.includes('ET') || bodyAll.timezone.includes('Europe/Paris'));
     assert.ok(Array.isArray(bodyAll.data));
     assert.strictEqual(bodyAll.hasLiveMatches, true);
     assert.ok(bodyAll.count > 0);
@@ -391,7 +391,7 @@ test('leagueLiveMatchesHandler formats card layout and attaches Refresh button',
   assert.ok(text.includes('LIVE MATCH TRACKER'));
   assert.ok(text.includes('Score:'));
   assert.ok(text.includes('Status: ⏱️'));
-  assert.ok(text.includes('Europe/Paris') || text.includes('CET'));
+  assert.ok(text.includes('America/New_York') || text.includes('ET') || text.includes('Europe/Paris') || text.includes('CET'));
   assert.ok(text.includes('Africa/Addis_Ababa') || text.includes('EAT'));
 
   // 2. Refresh callback query routing

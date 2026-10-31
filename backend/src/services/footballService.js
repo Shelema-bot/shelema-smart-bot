@@ -68,25 +68,25 @@ const LEAGUES = {
 };
 
 /**
- * Format a Date object to European Time (CET) with secondary Addis Ababa (EAT) count
+ * Format a Date object to USA Eastern Time (ET / UTC-5 / UTC-4) with secondary Addis Ababa (EAT) count
  */
 const formatMatchTime = (dateInput) => {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-  const europeTz = config.football?.timezone || 'Europe/Paris';
+  const etTz = config.football?.timezone || 'America/New_York';
   const eatTz = 'Africa/Addis_Ababa';
 
-  const dateStr = d.toLocaleDateString('en-GB', {
-    timeZone: europeTz,
+  const dateStr = d.toLocaleDateString('en-US', {
+    timeZone: etTz,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
   });
 
-  const cetStr = d.toLocaleTimeString('en-GB', {
-    timeZone: europeTz,
+  const etStr = d.toLocaleTimeString('en-US', {
+    timeZone: etTz,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hour12: true,
   });
 
   const eatStr = d.toLocaleTimeString('en-GB', {
@@ -96,7 +96,7 @@ const formatMatchTime = (dateInput) => {
     hour12: false,
   });
 
-  return `${dateStr} • ${cetStr} CET (${eatStr} EAT)`;
+  return `${dateStr} • ${etStr} ET (${eatStr} EAT)`;
 };
 
 const formatAddisAbabaTime = formatMatchTime; // Alias for backward compatibility
