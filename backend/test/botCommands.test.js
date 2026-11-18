@@ -463,6 +463,19 @@ test('Every person after start must login or register before accessing bot featu
     const blockedText = ctxProtected.getRepliedText() || ctxProtected.getEditedText();
     assert.ok(blockedText.includes('Access Restricted: Authentication Required'), 'Must show authentication required alert');
 
+    // 2.5 Admin runs /admin -> authGateMiddleware immediately permits without challenge
+    let adminNextCalled = false;
+    const ctxAdminGate = createMockContext({
+      from: { id: 8324873349, username: 'shelemaagari' },
+      session: { isAuthenticated: false },
+      user: { role: 'admin', isAdmin: true },
+      message: { text: '/admin' },
+    });
+    await authGateMiddleware(ctxAdminGate, async () => {
+      adminNextCalled = true;
+    });
+    assert.strictEqual(adminNextCalled, true, 'authGateMiddleware must always allow admins to access /admin');
+
     // 3. User registers account via /register
     const ctxRegister = createMockContext({
       from: { id: Number(testStudentTelegramId), username: 'newstudent', first_name: 'New', last_name: 'Student' },

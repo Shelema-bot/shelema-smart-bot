@@ -1,14 +1,38 @@
 const { Markup } = require('telegraf');
+const config = require('../../config/env');
 const { formatDateET } = require('../../utils/timeLogger');
 
 /**
  * Authentication Gate Middleware
- * Requires every person to Login or Register before accessing protected bot features
+ * Requires every student/subscriber to Login or Register before accessing protected bot features,
+ * while ensuring administrators and platform owners have uninterrupted access to the Admin Panel.
  */
 const authGateMiddleware = async (ctx, next) => {
   // Ignore channel posts or broadcast channels where bot cannot reply without admin rights
   if (ctx.channelPost || ctx.chat?.type === 'channel') {
     return;
+  }
+
+  const telegramId = String(ctx.from?.id || '');
+  const username = (ctx.from?.username || '').toLowerCase();
+  const isOwnerAdmin =
+    (config.auth.adminTelegramId && String(config.auth.adminTelegramId) === telegramId) ||
+    telegramId === '8324873349' ||
+    username === 'shelemaagari';
+
+  const isAdmin =
+    isOwnerAdmin ||
+    (ctx.user && (ctx.user.role === 'admin' || ctx.user.isAdmin === true)) ||
+    ctx.session?.role === 'admin';
+
+  // Administrators always have full, uninterrupted access to the bot and Admin Control Panel
+  if (isAdmin) {
+    if (ctx.session) {
+      ctx.session.isAuthenticated = true;
+      ctx.session.role = 'admin';
+      delete ctx.session.isLoggedOut;
+    }
+    return next();
   }
 
   // If user is already authenticated in this session, grant full access
@@ -31,6 +55,10 @@ const authGateMiddleware = async (ctx, next) => {
     const cmd = rawText.split(/\s+/)[0].toLowerCase().replace(/@\w+$/, '');
     const allowedCommands = [
       '/start',
+      '/admin',
+      '/adminpanel',
+      '/panel',
+      '/csadmin',
       '/login',
       '/register',
       '/logout',
@@ -51,6 +79,14 @@ const authGateMiddleware = async (ctx, next) => {
   if (ctx.callbackQuery) {
     const data = ctx.callbackQuery.data || '';
     const allowedCallbacks = [
+      'admin_panel',
+      'admin',
+      'menu_admin',
+      'admin_edu_hub',
+      'admin_support',
+      'admin_students',
+      'admin_stats',
+      'menu_main',
       'auth_login',
       'auth_login_credentials',
       'auth_login_quick',
@@ -83,6 +119,7 @@ const authGateMiddleware = async (ctx, next) => {
   // 3. Whitelisted button text patterns allowed before login/register
   if (rawText) {
     const allowedPatterns = [
+      /^(👑\s*)?admin(\s*panel|\s*control\s*panel)?$/i,
       /^(🔐\s*)?dashboard\s*login$/i,
       /^(🔐\s*)?login$/i,
       /^(📝\s*)?register(\s*account)?$/i,

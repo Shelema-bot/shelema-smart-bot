@@ -899,8 +899,19 @@ const menuHandler = async (ctx) => {
     return startHandler(ctx);
   }
 
+  const telegramId = String(ctx.from?.id || '');
+  const username = (ctx.from?.username || '').toLowerCase();
+  const isOwnerAdmin =
+    (config.auth.adminTelegramId && String(config.auth.adminTelegramId) === telegramId) ||
+    telegramId === '8324873349' ||
+    username === 'shelemaagari';
+
   const user = ctx.user;
-  const isAdmin = user?.role === 'admin' || user?.isAdmin === true;
+  const isAdmin =
+    isOwnerAdmin ||
+    user?.role === 'admin' ||
+    user?.isAdmin === true ||
+    ctx.session?.role === 'admin';
   const roleDisplay = isAdmin ? 'ADMIN & STUDENT (DUAL ACCESS)' : (user?.role ? user.role.toUpperCase() : 'USER');
   const cleanName = (user?.fullName || 'User').replace(/[_*`\[\]]/g, ' ');
 

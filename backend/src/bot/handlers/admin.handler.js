@@ -73,8 +73,14 @@ const adminPanelHandler = async (ctx) => {
     return ctx.replyWithMarkdown(errorMsg);
   }
 
-  const u = ctx.user;
-  const cleanName = (u.fullName || 'Admin').replace(/[_*`\[\]]/g, ' ');
+  const u = ctx.user || {
+    fullName: ctx.from?.first_name || 'Admin',
+    username: ctx.from?.username || '',
+    telegramId: String(ctx.from?.id || 'admin'),
+    role: 'admin',
+    isAdmin: true,
+  };
+  const cleanName = (u.fullName || ctx.from?.first_name || 'Admin').replace(/[_*`\[\]]/g, ' ');
 
   const text = [
     `👑 *Administrator Control Panel*`,
