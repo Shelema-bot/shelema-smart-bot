@@ -1,13 +1,38 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema(
   {
     telegramId: {
       type: String,
-      required: true,
-      unique: true,
+      sparse: true,
       index: true,
       trim: true,
+      default: '',
+    },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+      index: true,
+    },
+    passwordHash: {
+      type: String,
+      default: '',
+    },
+    salt: {
+      type: String,
+      default: '',
+    },
+    lastLoginAtET: {
+      type: String,
+      default: '',
+    },
+    lastLogoutAtET: {
+      type: String,
+      default: '',
     },
     username: {
       type: String,
@@ -102,8 +127,39 @@ userSchema.pre('save', function () {
     this.isAdmin = true;
   } else if (this.isAdmin && !this.role) {
     this.role = 'admin';
+  } else if (this.role !== 'admin') {
+    this.isAdmin = false;
   }
 });
+
+// Set encrypted password using bcrypt
+userSchema.methods.setPassword = function (password) {
+  const salt = bcrypt.genSaltSync(10);
+  this.salt = salt;
+  this.passwordHash = bcrypt.hashSync(password, salt);
+  return this.passwordHash;
+};
+
+userSchema.methods.setPasswordSync = function (password) {
+  return this.setPassword(password);
+};
+
+// Verify password with bcrypt (supporting legacy pbkdf2 hashes)
+userSchema.methods.verifyPassword = function (password) {
+  if (!this.passwordHash) return false;
+  if (this.passwordHash.startsWith('$2a$') || this.passwordHash.startsWith('$2b$')) {
+    return bcrypt.compareSync(password, this.passwordHash);
+  }
+  if (this.salt) {
+    const hash = crypto.pbkdf2Sync(password, this.salt, 1000, 64, 'sha512').toString('hex');
+    return this.passwordHash === hash;
+  }
+  return false;
+};
+
+userSchema.methods.verifyPasswordSync = function (password) {
+  return this.verifyPassword(password);
+};
 
 // Method to check if user has moderator or admin privileges
 userSchema.methods.isStaff = function () {

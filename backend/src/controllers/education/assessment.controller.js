@@ -313,10 +313,194 @@ const createAssessment = async (req, res, next) => {
   }
 };
 
+/**
+ * Get assessment with full questions and answers (Admin mode)
+ * GET /api/education/assessments/:id/admin
+ */
+const getAssessmentWithAnswers = async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findById(req.params.id)
+      .populate('course', 'title courseCode academicYear semester')
+      .populate('university', 'name shortCode')
+      .populate('createdBy', 'username firstName lastName')
+      .lean();
+
+    if (!assessment) {
+      return res.status(404).json({ status: 'error', message: 'Assessment not found.' });
+    }
+
+    const questions = await Question.find({ assessment: assessment._id })
+      .select('+options.isCorrect +correctAnswerText')
+      .sort({ order: 1 })
+      .lean();
+
+    res.status(200).json({
+      status: 'ok',
+      assessment,
+      questions,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update assessment metadata
+ * PUT /api/education/assessments/:id
+ */
+const updateAssessment = async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findByIdAndUpdate(req.params.id, req.body, {
+      returnDocument: 'after',
+      runValidators: true,
+    })
+      .populate('course', 'title courseCode')
+      .populate('university', 'name shortCode');
+
+    if (!assessment) {
+      return res.status(404).json({ status: 'error', message: 'Assessment not found.' });
+    }
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Assessment updated successfully.',
+      assessment,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete assessment and all associated questions
+ * DELETE /api/education/assessments/:id
+ */
+const deleteAssessment = async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findById(req.params.id);
+    if (!assessment) {
+      return res.status(404).json({ status: 'error', message: 'Assessment not found.' });
+    }
+
+    await Promise.all([
+      Question.deleteMany({ assessment: assessment._id }),
+      StudentProgress.deleteMany({ assessment: assessment._id }),
+      Assessment.findByIdAndDelete(req.params.id),
+    ]);
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Assessment and all associated questions deleted successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Add question to an assessment
+ * POST /api/education/assessments/:id/questions
+ */
+const addQuestion = async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findById(req.params.id);
+    if (!assessment) {
+      return res.status(404).json({ status: 'error', message: 'Assessment not found.' });
+    }
+
+    const count = await Question.countDocuments({ assessment: assessment._id });
+    const {
+      questionText,
+      questionType = 'multiple_choice',
+      options = [],
+      correctAnswerText,
+      generalExplanation,
+      points = 1,
+      subjectArea,
+    } = req.body;
+
+    const question = await Question.create({
+      assessment: assessment._id,
+      questionText: (questionText || '').trim(),
+      questionType,
+      options,
+      correctAnswerText: correctAnswerText || '',
+      generalExplanation: generalExplanation || '',
+      points: points || 1,
+      subjectArea: subjectArea || '',
+      order: count + 1,
+    });
+
+    res.status(201).json({
+      status: 'ok',
+      message: 'Question added successfully.',
+      question,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update question in an assessment
+ * PUT /api/education/assessments/:id/questions/:questionId
+ */
+const updateQuestion = async (req, res, next) => {
+  try {
+    const question = await Question.findOneAndUpdate(
+      { _id: req.params.questionId, assessment: req.params.id },
+      req.body,
+      { returnDocument: 'after', runValidators: true }
+    ).select('+options.isCorrect +correctAnswerText');
+
+    if (!question) {
+      return res.status(404).json({ status: 'error', message: 'Question not found.' });
+    }
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Question updated successfully.',
+      question,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete question from an assessment
+ * DELETE /api/education/assessments/:id/questions/:questionId
+ */
+const deleteQuestion = async (req, res, next) => {
+  try {
+    const question = await Question.findOneAndDelete({
+      _id: req.params.questionId,
+      assessment: req.params.id,
+    });
+
+    if (!question) {
+      return res.status(404).json({ status: 'error', message: 'Question not found.' });
+    }
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Question deleted successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAssessments,
   getAssessmentForPractice,
+  getAssessmentWithAnswers,
   submitAssessment,
   getMyHistory,
   createAssessment,
+  updateAssessment,
+  deleteAssessment,
+  addQuestion,
+  updateQuestion,
+  deleteQuestion,
 };

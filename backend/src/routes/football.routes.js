@@ -1,5 +1,6 @@
 const express = require('express');
 const footballController = require('../controllers/football.controller');
+const { protect, authorize } = require('../middlewares/auth.middleware');
 
 const router = express.Router();
 
@@ -62,8 +63,8 @@ router.get('/poller/status', footballController.getPollerStatus);
 /**
  * @route   POST /api/football/poller/trigger
  * @desc    Manually trigger an automated background polling cycle
- * @access  Public
+ * @access  Admin
  */
-router.post('/poller/trigger', footballController.triggerPoll);
+router.post('/poller/trigger', protect, authorize('admin'), footballController.triggerPoll);
 
 module.exports = router;

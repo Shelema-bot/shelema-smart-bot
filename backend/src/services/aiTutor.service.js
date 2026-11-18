@@ -7,7 +7,31 @@ const LearningResource = require('../models/education/LearningResource');
 class AiTutorService {
   constructor() {
     this.apiKey = config.ai.geminiApiKey;
-    this.modelName = config.ai.geminiModel || 'gemini-1.5-flash';
+    // Default to gemini-3.5-flash, the current working model on the Gemini API for this key.
+    // (A live probe confirmed gemini-3.5-flash and gemini-3.5-flash-lite respond; the older
+    // 1.5/2.0/2.5 IDs now 404 as "no longer available", and gemini-3.8-flash hangs on
+    // generateContent, so they are excluded from the fallback chain below.)
+    const configuredModel = (config.ai.geminiModel || 'gemini-3.5-flash').trim();
+
+    // Models confirmed to fail on this Gemini API key/version (404, fetch errors, or hangs).
+    // Filtering them out means a stale GEMINI_MODEL in .env won't waste a guaranteed-failed
+    // API call on every request — we fall straight through to a known-working model instead.
+    const BROKEN_MODEL_IDS = new Set([
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-2.0-flash-latest',
+      'gemini-1.5-flash',
+      'gemini-1.5-flash-latest',
+      'gemini-flash-latest',
+      'gemini-3.8-flash',
+    ]);
+
+    this.candidateModels = Array.from(
+      new Set([configuredModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
+    ).filter((m) => !BROKEN_MODEL_IDS.has(m));
+
+    // The first candidate is the model we will actually attempt first
+    this.modelName = this.candidateModels[0] || 'gemini-3.5-flash';
     this.client = this.apiKey ? new GoogleGenerativeAI(this.apiKey) : null;
   }
 
@@ -117,46 +141,56 @@ COURSE & INSTITUTIONAL CONTEXT:
 ${contextBlock || 'No specific course or university selected. Providing general Computer Science tutoring.'}
 `;
 
-    try {
-      const model = this.client.getGenerativeModel({
-        model: this.modelName,
-        systemInstruction: systemPrompt,
-      });
+    let lastError = null;
+    for (const modelCandidate of this.candidateModels) {
+      try {
+        const model = this.client.getGenerativeModel({
+          model: modelCandidate,
+          systemInstruction: systemPrompt,
+        });
 
-      // Prepare conversation messages
-      const chat = model.startChat({
-        history: conversationHistory.slice(-6).map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        })),
-      });
+        // Prepare conversation messages
+        const chat = model.startChat({
+          history: conversationHistory.slice(-6).map((m) => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }],
+          })),
+        });
 
-      const result = await chat.sendMessage(query);
-      const answer = result.response.text();
+        const result = await chat.sendMessage(query);
+        const answer = result.response.text();
 
-      return {
-        answer,
-        sourcesUsed,
-        isGrounded: resources.length > 0,
-        language,
-        universityName: university ? university.name : null,
-        courseCode: course ? course.courseCode : null,
-      };
-    } catch (error) {
-      console.warn('⚠️ [AI Tutor Warning]:', error.message);
-      let fallback = `🤖 *Shelema AI Assistant Notice*\n\nI received your query: "${query}".\n\n`;
-      if (language === 'om') {
-        fallback += `Tajaajilli AI yeroo ammaa kanatti haaromfamaa jira. Maaloo daqiiqaa muraasa booda irra deebi'ii yaali, yookiin gargaarsa dabalataaf /support fayyadami.`;
-      } else {
-        fallback += `The AI service is currently reconnecting with cloud models. Please try your prompt again in a moment, or reach out to direct support via /support or /contact for immediate assistance.`;
+        return {
+          answer,
+          sourcesUsed,
+          isGrounded: resources.length > 0,
+          language,
+          universityName: university ? university.name : null,
+          courseCode: course ? course.courseCode : null,
+          modelUsed: modelCandidate,
+        };
+      } catch (error) {
+        lastError = error;
+        console.warn(`⚠️ [AI Tutor Warning] Model ${modelCandidate} failed (${error.message}). Attempting fallback...`);
+        if (error.message && (error.message.includes('429') || error.message.includes('Quota') || error.message.includes('quota'))) {
+          break;
+        }
       }
-      return {
-        answer: fallback,
-        sourcesUsed: [],
-        isGrounded: false,
-        language,
-      };
     }
+
+    console.error('❌ [AI Tutor Error] All candidate models failed. Last error:', lastError?.message);
+    let fallback = `🤖 *Shelema AI Assistant Notice*\n\nI received your query: "${query}".\n\n`;
+    if (language === 'om') {
+      fallback += `Tajaajilli AI yeroo ammaa kanatti haaromfamaa jira. Maaloo daqiiqaa muraasa booda irra deebi'ii yaali, yookiin gargaarsa dabalataaf /support fayyadami.`;
+    } else {
+      fallback += `The AI service is currently reconnecting with cloud models. Please try your prompt again in a moment, or reach out to direct support via /support or /contact for immediate assistance.`;
+    }
+    return {
+      answer: fallback,
+      sourcesUsed: [],
+      isGrounded: false,
+      language,
+    };
   }
 
   /**
@@ -190,20 +224,31 @@ Format strictly as JSON with this array structure:
 ]
 IMPORTANT: Return raw JSON only, no markdown backticks, no comments.`;
 
-    const model = this.client.getGenerativeModel({ model: this.modelName });
-    const result = await model.generateContent(prompt);
-    let text = result.response.text().trim();
+    let lastError = null;
+    for (const modelCandidate of this.candidateModels) {
+      try {
+        const model = this.client.getGenerativeModel({ model: modelCandidate });
+        const result = await model.generateContent(prompt);
+        let text = result.response.text().trim();
 
-    // Clean JSON formatting
-    text = text.replace(/```json/g, '').replace(/```/g, '').trim();
-    const questions = JSON.parse(text);
+        // Clean JSON formatting
+        text = text.replace(/```json/g, '').replace(/```/g, '').trim();
+        const questions = JSON.parse(text);
 
-    return {
-      courseTitle,
-      isAiGenerated: true,
-      disclaimer: '⚠️ AI-Generated Practice Questions: These questions are formulated by AI for practice and are not authentic past university exam papers.',
-      questions,
-    };
+        return {
+          courseTitle,
+          isAiGenerated: true,
+          disclaimer: '⚠️ AI-Generated Practice Questions: These questions are formulated by AI for practice and are not authentic past university exam papers.',
+          questions,
+          modelUsed: modelCandidate,
+        };
+      } catch (err) {
+        lastError = err;
+        console.warn(`⚠️ [AI Quiz Warning] Model ${modelCandidate} failed (${err.message}). Trying fallback...`);
+      }
+    }
+
+    throw lastError || new Error('Failed to generate practice quiz.');
   }
 }
 

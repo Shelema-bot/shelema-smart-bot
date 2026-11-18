@@ -1,6 +1,8 @@
 const { Telegraf, session } = require('telegraf');
 const config = require('../config/env');
 const userSessionMiddleware = require('./middlewares/userSession.middleware');
+const authGateMiddleware = require('./middlewares/authGate.middleware');
+const requireAdmin = require('./middlewares/requireAdmin.middleware');
 const {
   startHandler,
   registerHandler,
@@ -10,7 +12,15 @@ const {
   formsHandler,
   authActionHandler,
   menuActionHandler,
+  startEmailPasswordLogin,
+  handleLoginEmailInput,
+  handleLoginPasswordInput,
 } = require('./handlers/core.handler');
+const {
+  settingsHandler,
+  settingsCallbackHandler,
+  settingsTextHandler,
+} = require('./handlers/settings.handler');
 const { languageCommandHandler, languageCallbackHandler } = require('./handlers/language.handler');
 const profileHandler = require('./handlers/profile.handler');
 const { socialHandler, channelsHandler } = require('./handlers/social.handler');
@@ -19,6 +29,7 @@ const {
   aiCommandHandler,
   aiTextHandler,
   aiCancelHandler,
+  processAiQuery,
 } = require('./handlers/ai.handler');
 const {
   educationHandler,
@@ -33,6 +44,7 @@ const {
   projectsHandler,
   viewProjectHandler,
   tutorHandler,
+  progressHandler,
   educationCallbackHandler,
 } = require('./handlers/education.handler');
 const {
@@ -51,7 +63,26 @@ const {
   createFormCommandHandler,
   statsCommandHandler,
   promoteCommandHandler,
+  setRoleCommandHandler,
+  adminStudentsHandler,
   adminActionHandler,
+  adminSupportInboxHandler,
+  addUserCommandHandler,
+  adminAddUserTextHandler,
+  adminReplyTextHandler,
+  adminEduHubHandler,
+  adminEduCoursesHandler,
+  adminDeleteCourseHandler,
+  adminEduResourcesHandler,
+  adminDeleteResourceHandler,
+  addCourseCommandHandler,
+  deleteCourseCommandHandler,
+  addVideoCommandHandler,
+  uploadDocCommandHandler,
+  addExamCommandHandler,
+  adminDocumentHandler,
+  adminVideoMediaHandler,
+  adminEduTextHandler,
 } = require('./handlers/admin.handler');
 const {
   checkResultPromptHandler,
@@ -80,8 +111,11 @@ const initBot = async () => {
     // 1. Telegraf built-in in-memory session middleware
     bot.use(session());
 
-    // 2. Global MongoDB user mapping & auto-registration middleware
+    // 2. Global MongoDB user mapping & session middleware
     bot.use(userSessionMiddleware);
+
+    // 2.5 Global Authentication Gate Middleware (requires Login or Register after Start)
+    bot.use(authGateMiddleware);
 
     // 3. Core Navigation & Authentication Commands
     bot.command('start', startHandler);
@@ -89,26 +123,61 @@ const initBot = async () => {
     bot.command('login', loginHandler);
     bot.command('logout', logoutHandler);
     bot.command('menu', menuHandler);
+    bot.command('settings', settingsHandler);
+    bot.command('changepassword', (ctx) => {
+      if (ctx.session) ctx.session.step = 'settings_awaiting_new_password';
+      return ctx.replyWithMarkdown('🔑 *Change Password*\nPlease enter your new password (minimum 4 characters):');
+    });
     bot.command('forms', formsHandler);
     bot.command('form', formsHandler);
     bot.command('profile', profileHandler);
     bot.command('language', languageCommandHandler);
     bot.command('lang', languageCommandHandler);
     bot.command('help', helpHandler);
-    bot.command('social', channelsHandler);
-    bot.command('channels', channelsHandler);
-    bot.command('channel', channelsHandler);
+    bot.command('social', requireAdmin, channelsHandler);
+    bot.command('channels', requireAdmin, channelsHandler);
+    bot.command('channel', requireAdmin, channelsHandler);
 
     // 4. Built-in AI Assistant & Tutor Commands
     bot.command('ai', aiCommandHandler);
     bot.command('ask', aiCommandHandler);
+    bot.command('gemini', aiCommandHandler);
 
     // 5. Direct Messaging, Administrator Contact & Support Commands
     bot.command('contact', contactHandler);
     bot.command('support', supportCommandHandler);
     bot.command('message', supportCommandHandler);
+    bot.command('dm', supportCommandHandler);
+    bot.command('directmessage', supportCommandHandler);
+    bot.command('msg', supportCommandHandler);
     bot.command('adminreply', adminReplyCommandHandler);
     bot.command('cancel', async (ctx, next) => {
+      if (
+        ctx.session?.step === 'awaiting_login_email' ||
+        ctx.session?.step === 'awaiting_login_password'
+      ) {
+        delete ctx.session.step;
+        delete ctx.session.loginEmail;
+        await ctx.reply('❌ Login cancelled.');
+        return startHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('admin_awaiting_adduser_')) {
+        delete ctx.session.step;
+        delete ctx.session.addUserEmail;
+        delete ctx.session.addUserPassword;
+        await ctx.reply('❌ User registration cancelled.');
+        return adminPanelHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('admin_awaiting_')) {
+        delete ctx.session.step;
+        await ctx.reply('❌ Action cancelled.');
+        return adminEduHubHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('settings_awaiting_')) {
+        delete ctx.session.step;
+        await ctx.reply('❌ Settings update cancelled.');
+        return settingsHandler(ctx);
+      }
       if (ctx.session?.step === 'awaiting_ai_query') {
         return aiCancelHandler(ctx);
       }
@@ -131,6 +200,17 @@ const initBot = async () => {
     bot.command('createform', createFormCommandHandler);
     bot.command('stats', statsCommandHandler);
     bot.command('promote', promoteCommandHandler);
+    bot.command('setrole', setRoleCommandHandler);
+    bot.command('changerole', setRoleCommandHandler);
+    bot.command('adduser', addUserCommandHandler);
+    bot.command('users', adminStudentsHandler);
+    bot.command('customers', adminStudentsHandler);
+    bot.command('csadmin', requireAdmin, adminEduHubHandler);
+    bot.command('addcourse', requireAdmin, addCourseCommandHandler);
+    bot.command('deletecourse', requireAdmin, deleteCourseCommandHandler);
+    bot.command('addvideo', requireAdmin, addVideoCommandHandler);
+    bot.command('uploaddoc', requireAdmin, uploadDocCommandHandler);
+    bot.command('addexam', requireAdmin, addExamCommandHandler);
 
     // 6. Student Academic Results Commands
     bot.command('result', checkResultPromptHandler);
@@ -145,6 +225,8 @@ const initBot = async () => {
     bot.command('practice', practiceHandler);
     bot.command('projects', projectsHandler);
     bot.command('tutor', tutorHandler);
+    bot.command('myprogress', progressHandler);
+    bot.command('progress', progressHandler);
 
     // 8. Football Center Commands
     bot.command('football', footballMenuHandler);
@@ -162,8 +244,8 @@ const initBot = async () => {
     bot.action(['ai', 'menu_ai', 'ask_ai'], aiCommandHandler);
     bot.action('ai_cancel', aiCancelHandler);
     bot.action(['contact', 'menu_contact'], contactHandler);
-    bot.action(['channels', 'menu_channels', 'social', 'menu_social'], channelsHandler);
-    bot.action(['support', 'direct_support', 'menu_support', 'support_start'], supportCommandHandler);
+    bot.action(['channels', 'menu_channels', 'social', 'menu_social'], requireAdmin, channelsHandler);
+    bot.action(['support', 'direct_support', 'direct_message', 'dm', 'menu_support', 'support_start'], supportCommandHandler);
     bot.action('support_cancel', supportCancelHandler);
     bot.action(['result', 'menu_result', 'check_result', 'edu_result'], checkResultPromptHandler);
     bot.action('result_cancel', resultCancelHandler);
@@ -171,20 +253,50 @@ const initBot = async () => {
     bot.action(['live', 'fb_live', 'fb_live_all'], (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
     bot.action(/^fb_/, footballCallbackHandler);
     bot.action(/^form_/, formCallbackHandler);
+    bot.action(['admin', 'admin_panel', 'menu_admin'], adminPanelHandler);
     bot.action(/^admin_/, adminActionHandler);
+    bot.action(/^settings_/, settingsCallbackHandler);
     bot.action(/^menu_/, menuActionHandler);
     bot.action(/^auth_/, authActionHandler);
     bot.action(/^lang_(om|am|en)$/, languageCallbackHandler);
     bot.action(/^edu_/, educationCallbackHandler);
 
+    // 9.5 Conversational Text Pre-Interceptor (prioritizes active multi-step wizards before bot.hears regex)
+    bot.use(async (ctx, next) => {
+      if (ctx.message?.text && !ctx.message.text.startsWith('/')) {
+        const text = ctx.message.text.trim();
+        if (text.toLowerCase() === 'cancel' || text === '❌ Cancel') {
+          return next();
+        }
+        if (ctx.session?.step === 'awaiting_login_email') {
+          return handleLoginEmailInput(ctx);
+        }
+        if (ctx.session?.step === 'awaiting_login_password') {
+          return handleLoginPasswordInput(ctx);
+        }
+        if (ctx.session?.step?.startsWith('admin_awaiting_adduser_')) {
+          return adminAddUserTextHandler(ctx);
+        }
+        if (ctx.session?.step?.startsWith('admin_awaiting_')) {
+          return adminEduTextHandler(ctx);
+        }
+        if (ctx.session?.step?.startsWith('settings_awaiting_')) {
+          return settingsTextHandler(ctx);
+        }
+      }
+      return next();
+    });
+
     // 10. Button Text & Reply Keyboard Matchers
+    bot.hears(/^(👑\s*)?admin(\s*panel|\s*control\s*panel)?$/i, adminPanelHandler);
     bot.hears(/^(🔐\s*)?dashboard\s*login$/i, loginHandler);
     bot.hears(/^(🔐\s*)?login$/i, loginHandler);
     bot.hears(/^(📝\s*)?register(\s*account)?$/i, registerHandler);
+    bot.hears(/^(⚙️\s*)?settings$/i, settingsHandler);
     bot.hears(/^(🤖\s*)?(ai(\s*assistant)?|ask\s*ai)$/i, aiCommandHandler);
     bot.hears(/^(📞\s*)?(contact(\s*admin)?)$/i, contactHandler);
     bot.hears(/^(📢\s*)?channels?(\s*(&|and)?\s*repos?)?$/i, channelsHandler);
-    bot.hears(/^(💬\s*)?(direct\s*)?support$/i, supportCommandHandler);
+    bot.hears(/^(💬\s*)?(direct\s*(message|support)|dm|support|message)$/i, supportCommandHandler);
     bot.hears(/^(📊\s*|🎓\s*)?(check\s*)?results?$/i, checkResultPromptHandler);
     bot.hears(/^(⚽\s*)?football(\s*center)?$/i, footballMenuHandler);
     bot.hears(/^(🔴\s*)?live(\s*(matches|scores?))?$/i, (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
@@ -198,6 +310,32 @@ const initBot = async () => {
     bot.hears(/^(📖\s*)?help(\s*guide)?$/i, helpHandler);
     bot.hears(/^(🔗\s*)?social(\s*links)?$/i, channelsHandler);
     bot.hears(/^(❌\s*)?cancel$/i, async (ctx, next) => {
+      if (
+        ctx.session?.step === 'awaiting_login_email' ||
+        ctx.session?.step === 'awaiting_login_password'
+      ) {
+        delete ctx.session.step;
+        delete ctx.session.loginEmail;
+        await ctx.reply('❌ Login cancelled.');
+        return startHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('admin_awaiting_adduser_')) {
+        delete ctx.session.step;
+        delete ctx.session.addUserEmail;
+        delete ctx.session.addUserPassword;
+        await ctx.reply('❌ User registration cancelled.');
+        return adminPanelHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('admin_awaiting_')) {
+        delete ctx.session.step;
+        await ctx.reply('❌ Action cancelled.');
+        return adminEduHubHandler(ctx);
+      }
+      if (ctx.session?.step?.startsWith('settings_awaiting_')) {
+        delete ctx.session.step;
+        await ctx.reply('❌ Settings update cancelled.');
+        return settingsHandler(ctx);
+      }
       if (ctx.session?.step === 'awaiting_ai_query') {
         return aiCancelHandler(ctx);
       }
@@ -217,6 +355,28 @@ const initBot = async () => {
 
     // 11. Interactive Conversational Text Handler (Results, Dynamic Forms, Support & AI Inquiries)
     bot.on('text', async (ctx, next) => {
+      // Priority 0.04: Admin CS Education Multi-Step Wizards
+      if (ctx.session?.step?.startsWith('admin_awaiting_')) {
+        return adminEduTextHandler(ctx);
+      }
+
+      // Priority 0.05: Admin Add User Registration Wizard
+      if (ctx.session?.step?.startsWith('admin_awaiting_adduser_')) {
+        return adminAddUserTextHandler(ctx);
+      }
+
+      // Priority 0.1: Conversational Login with Email & Password
+      if (ctx.session?.step === 'awaiting_login_email') {
+        return handleLoginEmailInput(ctx);
+      }
+      if (ctx.session?.step === 'awaiting_login_password') {
+        return handleLoginPasswordInput(ctx);
+      }
+
+      // Priority 0.2: Account Settings Conversational Updates
+      if (ctx.session?.step?.startsWith('settings_awaiting_')) {
+        return settingsTextHandler(ctx);
+      }
       // Priority 1: Student Academic Result Inquiry
       if (ctx.session?.step === 'awaiting_result_query') {
         const text = ctx.message?.text?.trim() || '';
@@ -272,8 +432,31 @@ const initBot = async () => {
         return aiTextHandler(ctx);
       }
 
+      // Priority 5: Direct Messages & Natural Language Inquiries
+      const rawText = ctx.message?.text?.trim() || '';
+      if (rawText && !rawText.startsWith('/')) {
+        // In 1-on-1 private chat (direct message), allow direct conversational messaging with AI
+        if (!ctx.chat || ctx.chat.type === 'private') {
+          return aiTextHandler(ctx);
+        }
+
+        // In group chats, respond when explicitly tagged / mentioned
+        const botUsername = ctx.botInfo?.username;
+        if (botUsername && rawText.toLowerCase().includes(`@${botUsername.toLowerCase()}`)) {
+          const cleanedQuery = rawText.replace(new RegExp(`@${botUsername}`, 'gi'), '').trim();
+          if (cleanedQuery) {
+            const userLang = ctx.user?.language || 'en';
+            return processAiQuery(ctx, cleanedQuery, userLang);
+          }
+        }
+      }
+
       return next();
     });
+
+    // 11.5 Administrative Media Ingestion Handlers (Course Materials, Video Tutorials, Past Exams)
+    bot.on('document', adminDocumentHandler);
+    bot.on('video', adminVideoMediaHandler);
 
     // 10. Catch-all for unhandled callback queries to guarantee buttons never spin/hang
     bot.on('callback_query', async (ctx, next) => {

@@ -28,6 +28,9 @@ class FootballAlertService {
 
     console.log(`⏱️  [Football Poller] Initializing background live football poller...`);
     console.log(`📅 [Football Poller] Cron schedule: "${cronExpr}" (~every ${intMinutes} mins)`);
+    if (!footballService.isApiAvailable()) {
+      console.log('ℹ️  [Football Poller] Status: FOOTBALL_API_KEY is not configured or paused. Using curated/cached match feeds.');
+    }
 
     try {
       this.cronTask = cron.schedule(cronExpr, async () => {
@@ -81,6 +84,17 @@ class FootballAlertService {
     this.lastPollTime = new Date();
 
     try {
+      // Safety gate: never dispatch alerts from simulated/curated data when the real
+      // sports API is not configured. Without this, the curated live-match fallback
+      // would send fake goal alerts to real subscribers on every polling cycle.
+      if (!footballService.isApiAvailable()) {
+        if (this.pollCount % 10 === 1) {
+          console.log(`ℹ️  [Football Poller] Cycle #${this.pollCount}: FOOTBALL_API_KEY not configured — live alert dispatch paused to avoid sending simulated notifications.`);
+        }
+        this.lastPollResult = { activeMatchesCount: 0, alertsDetected: 0, dispatchedCount: 0, apiAvailable: false };
+        return this.lastPollResult;
+      }
+
       // 1. Fetch current live matches (EPL, Ethiopian PL, UCL) for 2026/27 season
       // By default bypassCache to guarantee fresh score checks from sports API
       const liveResult = await footballService.getLiveMatches('all', {
@@ -445,6 +459,7 @@ class FootballAlertService {
     return {
       active: Boolean(this.cronTask || this.intervalId),
       isPolling: this.isPolling,
+      apiAvailable: footballService.isApiAvailable(),
       pollCount: this.pollCount,
       lastPollTime: this.lastPollTime,
       lastPollResult: this.lastPollResult,

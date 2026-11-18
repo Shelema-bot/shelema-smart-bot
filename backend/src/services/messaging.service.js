@@ -1,5 +1,6 @@
 const Conversation = require('../models/messaging/Conversation');
 const Message = require('../models/messaging/Message');
+const User = require('../models/User');
 const config = require('../config/env');
 
 class MessagingService {
@@ -123,6 +124,80 @@ class MessagingService {
     }
 
     return { conversation, message };
+  }
+
+  /**
+   * Reply to a subscriber directly by their Telegram ID (used by /adminreply in the bot).
+   * Locates (or opens) the active conversation, records the admin message in the thread,
+   * and dispatches it to the user's Telegram chat.
+   */
+  async sendReplyByTelegramId({ adminUser, targetTelegramId, replyText }) {
+    const targetUser = await User.findOne({ telegramId: String(targetTelegramId) });
+    if (!targetUser) {
+      throw new Error(`User with Telegram ID ${targetTelegramId} was not found.`);
+    }
+
+    // Find an active conversation for this user, or create one
+    let conversation = await Conversation.findOne({
+      user: targetUser._id,
+      status: { $in: ['open', 'in_progress'] },
+    });
+
+    if (!conversation) {
+      conversation = await Conversation.create({
+        user: targetUser._id,
+        telegramChatId: String(targetUser.telegramId),
+        subject: `Admin Reply to ${targetUser.fullName}`,
+        status: 'in_progress',
+        assignedAdmin: adminUser._id,
+        lastMessageAt: new Date(),
+      });
+    }
+
+    // Record the admin's reply in the conversation thread
+    const message = await Message.create({
+      conversation: conversation._id,
+      senderRole: 'admin',
+      sender: adminUser._id,
+      content: replyText.trim(),
+      sentAt: new Date(),
+    });
+
+    conversation.lastMessage = {
+      text: replyText.trim(),
+      senderRole: 'admin',
+      sentAt: new Date(),
+    };
+    conversation.lastMessageAt = new Date();
+    conversation.unreadByAdminCount = 0;
+    conversation.unreadByUserCount += 1;
+    conversation.assignedAdmin = adminUser._id;
+    if (conversation.status === 'open') {
+      conversation.status = 'in_progress';
+    }
+    await conversation.save();
+
+    // Dispatch the reply to the subscriber's Telegram chat
+    let bot = null;
+    try {
+      const botModule = require('../bot');
+      bot = botModule.getBot ? botModule.getBot() : botModule.bot;
+    } catch (e) {}
+
+    if (bot && bot.telegram && conversation.telegramChatId) {
+      try {
+        const replyHeader = '💬 *Official Reply from Administration:*\n\n';
+        await bot.telegram.sendMessage(conversation.telegramChatId, replyHeader + replyText.trim(), {
+          parse_mode: 'Markdown',
+        });
+      } catch (err) {
+        // Re-throw delivery errors so the handler can surface them,
+        // but the message record has already been persisted above.
+        throw new Error(`Reply saved but delivery failed: ${err.message}`);
+      }
+    }
+
+    return { conversation, message, targetUser };
   }
 
   /**

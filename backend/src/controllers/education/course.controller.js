@@ -1,4 +1,5 @@
 const Course = require('../../models/education/Course');
+const Program = require('../../models/education/Program');
 const LearningResource = require('../../models/education/LearningResource');
 const Assessment = require('../../models/education/Assessment');
 
@@ -119,6 +120,32 @@ const createCourse = async (req, res, next) => {
       sourceUrl,
     } = req.body;
 
+    if (!title || !courseCode || !universityId || !academicYear || !semester) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Title, course code, university, academic year, and semester are required.',
+      });
+    }
+
+    // Resolve or auto-create a Program for this university if not specified
+    let targetProgramId = programId;
+    if (!targetProgramId) {
+      let program = await Program.findOne({ university: universityId });
+      if (!program) {
+        program = await Program.create({
+          name: 'Computer Science',
+          code: 'CS',
+          degreeLevel: 'BSc',
+          department: 'Department of Computer Science',
+          durationYears: 4,
+          university: universityId,
+          curriculumVersion: 'Ethiopian Harmonized Modular Curriculum',
+          verificationStatus: 'verified',
+        });
+      }
+      targetProgramId = program._id;
+    }
+
     const course = await Course.create({
       title: title.trim(),
       courseCode: courseCode.trim().toUpperCase(),
@@ -128,13 +155,13 @@ const createCourse = async (req, res, next) => {
       academicYear: parseInt(academicYear, 10),
       semester: parseInt(semester, 10),
       university: universityId,
-      program: programId,
+      program: targetProgramId,
       prerequisites: Array.isArray(prerequisites) ? prerequisites : prerequisites ? [prerequisites] : [],
       learningObjectives: Array.isArray(learningObjectives) ? learningObjectives : learningObjectives ? [learningObjectives] : [],
       sourceUrl: sourceUrl || '',
-      verificationStatus: req.user.role === 'admin' ? 'verified' : 'pending_review',
-      verifiedBy: req.user.role === 'admin' ? req.user._id : undefined,
-      verifiedAt: req.user.role === 'admin' ? new Date() : undefined,
+      verificationStatus: req.user?.role === 'admin' ? 'verified' : 'pending_review',
+      verifiedBy: req.user?.role === 'admin' ? req.user._id : undefined,
+      verifiedAt: req.user?.role === 'admin' ? new Date() : undefined,
     });
 
     res.status(201).json({
@@ -153,7 +180,14 @@ const createCourse = async (req, res, next) => {
  */
 const updateCourse = async (req, res, next) => {
   try {
-    const course = await Course.findByIdAndUpdate(req.params.id, req.body, {
+    const updates = { ...req.body };
+    if (updates.courseCode) updates.courseCode = updates.courseCode.trim().toUpperCase();
+    if (updates.creditHours) updates.creditHours = parseInt(updates.creditHours, 10);
+    if (updates.ects) updates.ects = parseInt(updates.ects, 10);
+    if (updates.academicYear) updates.academicYear = parseInt(updates.academicYear, 10);
+    if (updates.semester) updates.semester = parseInt(updates.semester, 10);
+
+    const course = await Course.findByIdAndUpdate(req.params.id, updates, {
       returnDocument: 'after',
       runValidators: true,
     });
@@ -172,9 +206,37 @@ const updateCourse = async (req, res, next) => {
   }
 };
 
+/**
+ * Delete course
+ * DELETE /api/education/courses/:id
+ */
+const deleteCourse = async (req, res, next) => {
+  try {
+    const course = await Course.findById(req.params.id);
+    if (!course) {
+      return res.status(404).json({ status: 'error', message: 'Course not found.' });
+    }
+
+    // Clean up associated learning resources and assessments
+    await Promise.all([
+      LearningResource.deleteMany({ course: course._id }),
+      Assessment.deleteMany({ course: course._id }),
+      Course.findByIdAndDelete(req.params.id),
+    ]);
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Course and associated materials deleted successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getCourses,
   getCourseById,
   createCourse,
   updateCourse,
+  deleteCourse,
 };

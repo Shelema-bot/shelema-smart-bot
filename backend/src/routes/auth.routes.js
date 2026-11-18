@@ -4,6 +4,8 @@ const {
   adminLogin,
   getMe,
   updateLanguage,
+  changePassword,
+  updateProfile,
   getAllUsers,
   logout,
 } = require('../controllers/auth.controller');
@@ -19,6 +21,8 @@ router.post('/logout', logout);
 // Authenticated user endpoints
 router.get('/me', protect, getMe);
 router.put('/language', protect, updateLanguage);
+router.put('/password', protect, changePassword);
+router.put('/profile', protect, updateProfile);
 
 // Administrator only endpoints
 router.get('/users', protect, authorize('admin'), getAllUsers);

@@ -179,10 +179,33 @@ const verifyUniversity = async (req, res, next) => {
   }
 };
 
+/**
+ * Delete university
+ * DELETE /api/education/universities/:id
+ */
+const deleteUniversity = async (req, res, next) => {
+  try {
+    const university = await University.findById(req.params.id);
+    if (!university) {
+      return res.status(404).json({ status: 'error', message: 'University not found.' });
+    }
+
+    await University.findByIdAndDelete(req.params.id);
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'University deleted successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getUniversities,
   getUniversityById,
   createUniversity,
   updateUniversity,
   verifyUniversity,
+  deleteUniversity,
 };

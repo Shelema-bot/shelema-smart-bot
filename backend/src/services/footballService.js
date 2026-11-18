@@ -105,6 +105,41 @@ class FootballService {
   constructor() {
     this.targetSeason = TARGET_SEASON;
     this.targetSeasonLabel = TARGET_SEASON_LABEL;
+    this._authCooldownUntil = 0;
+  }
+
+  /**
+   * Validate and retrieve configured Football API key
+   * Filters out placeholders, empty strings, and template defaults
+   */
+  getApiKey() {
+    const rawKey = (process.env.FOOTBALL_API_KEY || config.football?.apiKey || '').trim();
+    if (!rawKey) return null;
+
+    const placeholders = [
+      'your_football_api_key_here',
+      'your_api_key',
+      'your_api_key_here',
+      'none',
+      'null',
+      'undefined',
+    ];
+    if (placeholders.includes(rawKey.toLowerCase()) || (rawKey.startsWith('<') && rawKey.endsWith('>'))) {
+      return null;
+    }
+    return rawKey;
+  }
+
+  /**
+   * Determine if external sports API is available for queries
+   */
+  isApiAvailable() {
+    const key = this.getApiKey();
+    if (!key) return false;
+    if (this._authCooldownUntil && Date.now() < this._authCooldownUntil) {
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -147,8 +182,7 @@ class FootballService {
     }
 
     // 2. Try External Sports API via Axios if key configured
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
-    if (apiKey) {
+    if (this.isApiAvailable()) {
       try {
         const liveData = await this._fetchWithAxios('/standings', {
           league: league.apiId,
@@ -222,8 +256,7 @@ class FootballService {
     }
 
     // 2. Try External Sports API via Axios
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
-    if (apiKey) {
+    if (this.isApiAvailable()) {
       try {
         const liveData = await this._fetchWithAxios('/fixtures', {
           league: league.apiId,
@@ -299,8 +332,7 @@ class FootballService {
     }
 
     // 2. Try External Sports API via Axios
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
-    if (apiKey) {
+    if (this.isApiAvailable()) {
       try {
         const liveData = await this._fetchWithAxios('/players/topscorers', {
           league: league.apiId,
@@ -378,8 +410,7 @@ class FootballService {
     }
 
     // 2. Query External Sports API for live fixtures if apiKey configured
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
-    if (apiKey) {
+    if (this.isApiAvailable()) {
       try {
         let liveParam = '';
         if (targetLeague) {
@@ -482,8 +513,7 @@ class FootballService {
     }
 
     // 2. Fetch via Axios
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
-    if (apiKey) {
+    if (this.isApiAvailable()) {
       try {
         const liveData = await this._fetchWithAxios('/fixtures', {
           id: fixtureId,
@@ -653,21 +683,27 @@ class FootballService {
    * Helper to make HTTP request using axios to api-football with robust error handling
    */
   async _fetchWithAxios(endpoint, params = {}) {
-    const apiKey = process.env.FOOTBALL_API_KEY || config.football?.apiKey;
+    const apiKey = this.getApiKey();
     if (!apiKey) {
       throw new Error('FOOTBALL_API_KEY is not configured');
     }
 
     const baseURL = (process.env.FOOTBALL_API_BASE_URL || config.football?.baseUrl || 'https://v3.football.api-sports.io').replace(/\/$/, '');
 
+    const headers = {
+      'x-apisports-key': apiKey,
+      'x-rapidapi-key': apiKey,
+      'X-Auth-Token': apiKey,
+    };
+
+    if (baseURL.includes('rapidapi.com')) {
+      headers['x-rapidapi-host'] = 'api-football-v1.p.rapidapi.com';
+    }
+
     const client = axios.create({
       baseURL,
       timeout: 10000,
-      headers: {
-        'x-apisports-key': apiKey,
-        'x-rapidapi-key': apiKey,
-        'X-Auth-Token': apiKey,
-      },
+      headers,
     });
 
     try {
@@ -677,6 +713,13 @@ class FootballService {
       if (data?.errors && Object.keys(data.errors).length > 0) {
         const errStr = typeof data.errors === 'object' ? JSON.stringify(data.errors) : String(data.errors);
         console.warn('⚠️ [Football API] Provider error response:', errStr);
+
+        // If provider rejected authentication or missing key, enter cooldown to avoid rate/log spamming
+        if (errStr.includes('Missing application key') || errStr.includes('Invalid') || errStr.includes('token') || errStr.includes('key')) {
+          this._authCooldownUntil = Date.now() + 15 * 60 * 1000; // 15-minute cooldown
+          console.warn('⚠️ [Football API] Provider rejected API key. External requests paused for 15m; falling back to local data.');
+        }
+
         throw new Error(`Sports API Error: ${errStr}`);
       }
 
@@ -686,6 +729,9 @@ class FootballService {
         // API server responded with status code outside 2xx
         const status = err.response.status;
         const msg = err.response.data?.message || err.message;
+        if (status === 401 || status === 403) {
+          this._authCooldownUntil = Date.now() + 15 * 60 * 1000;
+        }
         throw new Error(`API responded with HTTP ${status}: ${msg}`);
       } else if (err.request) {
         // Request made but no response received (timeout, DNS, network)

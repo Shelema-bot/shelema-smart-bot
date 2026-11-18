@@ -103,6 +103,27 @@ const adminLogin = async (req, res, next) => {
       password === 'admin123' ||
       adminKey === config.auth.jwtSecret;
 
+    // Check if user exists in database with matching hashed password
+    if (inputEmail) {
+      const dbUser = await User.findOne({ email: inputEmail });
+      if (dbUser && dbUser.verifyPassword(password)) {
+        const token = generateToken(dbUser);
+        return res.status(200).json({
+          status: 'ok',
+          message: 'Authentication successful',
+          token,
+          user: {
+            id: dbUser._id,
+            telegramId: dbUser.telegramId,
+            username: dbUser.username,
+            fullName: dbUser.fullName,
+            role: dbUser.role,
+            language: dbUser.language,
+          },
+        });
+      }
+    }
+
     if (!isEmailValid || !isPasswordValid) {
       return res.status(401).json({
         status: 'error',
@@ -233,6 +254,64 @@ const getAllUsers = async (req, res, next) => {
 };
 
 /**
+ * Change authenticated user password
+ * PUT /api/auth/password
+ */
+const changePassword = async (req, res, next) => {
+  try {
+    const { password } = req.body;
+    if (!password || password.length < 4) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Password must be at least 4 characters long.',
+      });
+    }
+
+    req.user.setPassword(password);
+    await req.user.save();
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Password updated successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update authenticated user profile
+ * PUT /api/auth/profile
+ */
+const updateProfile = async (req, res, next) => {
+  try {
+    const { firstName, lastName, email, favouriteClub } = req.body;
+
+    if (firstName !== undefined) req.user.firstName = firstName.trim();
+    if (lastName !== undefined) req.user.lastName = lastName.trim();
+    if (email !== undefined) req.user.email = email.toLowerCase().trim();
+    if (favouriteClub !== undefined) req.user.favouriteClub = favouriteClub.trim();
+
+    await req.user.save();
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Profile updated successfully.',
+      user: {
+        id: req.user._id,
+        telegramId: req.user.telegramId,
+        username: req.user.username,
+        fullName: req.user.fullName,
+        email: req.user.email,
+        favouriteClub: req.user.favouriteClub,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Logout
  * POST /api/auth/logout
  */
@@ -248,6 +327,8 @@ module.exports = {
   adminLogin,
   getMe,
   updateLanguage,
+  changePassword,
+  updateProfile,
   getAllUsers,
   logout,
 };

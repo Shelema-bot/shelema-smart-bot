@@ -5,6 +5,7 @@ const LearningResource = require('../../models/education/LearningResource');
 const Assessment = require('../../models/education/Assessment');
 const Question = require('../../models/education/Question');
 const Project = require('../../models/education/Project');
+const StudentProgress = require('../../models/education/StudentProgress');
 const aiTutorService = require('../../services/aiTutor.service');
 
 /**
@@ -37,7 +38,7 @@ const educationHandler = async (ctx) => {
     '\nChoose a section below to navigate:',
   ].join('\n');
 
-  const keyboard = Markup.inlineKeyboard([
+  const keyboardButtons = [
     [
       Markup.button.callback('🏛️ Select University', 'edu_unis'),
       Markup.button.callback('📅 Year & Semester', 'edu_year_prompt'),
@@ -52,9 +53,25 @@ const educationHandler = async (ctx) => {
     ],
     [
       Markup.button.callback('🤖 Ask AI Tutor', 'edu_tutor_info'),
+      Markup.button.callback('📊 My Quiz Progress', 'edu_progress'),
+    ],
+    [
       Markup.button.callback('📊 Check Exam Result', 'menu_result'),
     ],
-  ]);
+  ];
+
+  if (user?.role === 'admin' || user?.isAdmin) {
+    keyboardButtons.push([
+      Markup.button.callback('👑 Admin Control Panel', 'admin_panel'),
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+    ]);
+  } else {
+    keyboardButtons.push([
+      Markup.button.callback('🎛️ Main Menu', 'menu_main'),
+    ]);
+  }
+
+  const keyboard = Markup.inlineKeyboard(keyboardButtons);
 
   if (ctx.callbackQuery) {
     try {
@@ -241,12 +258,19 @@ const materialsHandler = async (ctx, format = 'all') => {
     headerNote = '📖 *Verified Ethiopian Universities Learning Documents*\n\n';
   }
 
-  // Format filtering (ppt/pptx, doc/docx, pdf)
+  // Format filtering (ppt/pptx, doc/docx, pdf, video/youtube, exam)
   if (format && format !== 'all') {
     if (format === 'ppt') {
       filter.fileFormat = { $in: ['ppt', 'pptx'] };
     } else if (format === 'doc') {
       filter.fileFormat = { $in: ['doc', 'docx'] };
+    } else if (format === 'video') {
+      filter.$or = [
+        { fileFormat: { $in: ['mp4', 'webm', 'mkv', 'video', 'youtube'] } },
+        { documentType: 'video_tutorial' },
+      ];
+    } else if (format === 'exam') {
+      filter.documentType = { $in: ['exam_prep', 'past_exam', 'exam_solution', 'model_exam'] };
     } else {
       filter.fileFormat = format.toLowerCase();
     }
@@ -267,27 +291,42 @@ const materialsHandler = async (ctx, format = 'all') => {
       const verifiedIcon = r.verificationStatus === 'verified' ? '✅ Verified' : '⏳ Review';
       const uniTag = r.university?.shortCode ? `[${r.university.shortCode}] ` : '';
       const courseTag = r.course?.courseCode ? `(${r.course.courseCode}) ` : '';
+      const isVideo = r.documentType === 'video_tutorial' || r.fileFormat === 'youtube' || r.fileFormat === 'video' || r.videoUrl;
+      const docTypeTag = isVideo ? '🎥 Video Tutorial' : (r.documentType === 'past_exam' || r.documentType === 'exam_prep' ? '📝 Exam Paper' : `📄 ${r.fileFormat.toUpperCase()}`);
+
       text += `${idx + 1}. *${uniTag}${r.title}* ${courseTag}\n`;
-      text += `   🏷️ Format: \`${r.fileFormat.toUpperCase()}\` | ${verifiedIcon}\n`;
-      if (r.sourceDocument) {
+      text += `   🏷️ ${docTypeTag} | ${verifiedIcon}\n`;
+      if (r.instructorName) {
+        text += `   👨‍🏫 Instructor: _${r.instructorName}_\n`;
+      }
+      if (r.videoUrl) {
+        text += `   ▶️ Watch: [Watch Video Tutorial](${r.videoUrl})\n`;
+      } else if (r.sourceDocument) {
         text += `   📢 Source: _${r.sourceDocument}_\n`;
       } else if (r.sourceUrl) {
         text += `   🔗 Link: [Official Resource](${r.sourceUrl})\n`;
+      } else if (r.fileUrl) {
+        text += `   📥 Link: [Download Resource](${r.fileUrl})\n`;
       }
       text += '\n';
     });
   }
 
-  // Format filter row buttons: [All] [PDF] [PPT] [DOC]
-  const formatButtons = [
+  // Format filter row buttons: [All] [PDF] [PPT] [DOC] [Video] [Exams]
+  const formatButtonsRow1 = [
     Markup.button.callback(format === 'all' ? '🔘 All' : 'All', 'edu_mat_fmt_all'),
     Markup.button.callback(format === 'pdf' ? '📄 PDF ✓' : '📄 PDF', 'edu_mat_fmt_pdf'),
     Markup.button.callback(format === 'ppt' ? '📊 PPT ✓' : '📊 PPT', 'edu_mat_fmt_ppt'),
     Markup.button.callback(format === 'doc' ? '📝 DOC ✓' : '📝 DOC', 'edu_mat_fmt_doc'),
   ];
+  const formatButtonsRow2 = [
+    Markup.button.callback(format === 'video' ? '🎥 Videos ✓' : '🎥 Videos', 'edu_mat_fmt_video'),
+    Markup.button.callback(format === 'exam' ? '📝 Past Exams ✓' : '📝 Past Exams', 'edu_mat_fmt_exam'),
+  ];
 
   const keyboard = Markup.inlineKeyboard([
-    formatButtons,
+    formatButtonsRow1,
+    formatButtonsRow2,
     [
       Markup.button.callback('📚 Select Course', 'edu_courses'),
       Markup.button.callback('🏛️ Change University', 'edu_unis'),
@@ -359,14 +398,19 @@ const practiceHandler = async (ctx) => {
 
 /**
  * Take an Assessment / Quiz in Telegram
+ * Launches a multi-question quiz wizard: answers are tracked in the session,
+ * the user advances through every question, and the final result is graded,
+ * persisted to StudentProgress, and summarised.
  */
 const takeExamHandler = async (ctx, assessmentId) => {
-  const assessment = await Assessment.findById(assessmentId).populate('course', 'title courseCode').lean();
+  const assessment = await Assessment.findById(assessmentId)
+    .populate('course', 'title courseCode university program')
+    .lean();
   if (!assessment) {
     return ctx.reply('Assessment not found.');
   }
 
-  const questions = await Question.find({ assessment: assessmentId }).lean();
+  const questions = await Question.find({ assessment: assessmentId }).sort({ order: 1 }).lean();
   if (questions.length === 0) {
     return ctx.reply(
       `📝 *${assessment.title}*\nNo questions are currently loaded for this practice assessment.`,
@@ -374,23 +418,75 @@ const takeExamHandler = async (ctx, assessmentId) => {
     );
   }
 
-  // Display first question
-  const q = questions[0];
-  let text = `📝 *${assessment.title}*\n`;
-  text += `⏱️ Time Limit: ${assessment.timeLimitMinutes} mins | Total Questions: ${questions.length}\n\n`;
-  text += `*Question 1:*\n${q.questionText}\n\n`;
+  // Initialise the multi-question quiz wizard state in the session
+  if (ctx.session) {
+    ctx.session.quizState = {
+      assessmentId: String(assessment._id),
+      assessmentTitle: assessment.title,
+      assessmentType: assessment.assessmentType,
+      timeLimitMinutes: assessment.timeLimitMinutes,
+      courseId: assessment.course ? String(assessment.course._id) : null,
+      courseTitle: assessment.course ? `${assessment.course.title} (${assessment.course.courseCode})` : '',
+      universityId: assessment.university ? String(assessment.university) : null,
+      questionIds: questions.map((q) => String(q._id)),
+      currentIndex: 0,
+      answers: [],
+      startTime: Date.now(),
+      totalQuestions: questions.length,
+    };
+    delete ctx.session.step;
+  }
 
+  return renderQuizQuestion(ctx);
+};
+
+/**
+ * Build a simple text progress bar
+ */
+const buildProgressBar = (current, total) => {
+  const filled = total > 0 ? Math.round((current / total) * 10) : 0;
+  return '[' + '█'.repeat(filled) + '░'.repeat(10 - filled) + ']';
+};
+
+/**
+ * Render the current question in the active quiz wizard
+ */
+const renderQuizQuestion = async (ctx) => {
+  const quizState = ctx.session?.quizState;
+  if (!quizState) {
+    return ctx.reply('📝 Your practice session has expired. Use /practice to start again.');
+  }
+
+  const idx = quizState.currentIndex;
+  const questionId = quizState.questionIds[idx];
+  if (!questionId) {
+    return showQuizResults(ctx);
+  }
+
+  // Load the current question WITHOUT the answer key (isCorrect is select:false by default)
+  const q = await Question.findById(questionId).lean();
+  if (!q) {
+    return ctx.reply('⚠️ A question in this assessment could not be loaded.');
+  }
+
+  const progress = `Question ${idx + 1} of ${quizState.totalQuestions}`;
+  const progressBar = buildProgressBar(idx + 1, quizState.totalQuestions);
+
+  let text = `📝 *${quizState.assessmentTitle}*\n`;
+  text += `📊 ${progress}  ${progressBar}\n`;
+  text += `⏱️ Time Limit: ${quizState.timeLimitMinutes} mins | Type: ${quizState.assessmentType.toUpperCase()}\n\n`;
+  text += `*${progress}:*\n${q.questionText}\n\n`;
   q.options.forEach((opt) => {
-    text += `*${opt.optionId}.* ${opt.text}\n`;
+    text += `${opt.optionId}. ${opt.text}\n`;
   });
 
   const optionButtons = q.options.map((opt) =>
-    Markup.button.callback(`Option ${opt.optionId}`, `edu_ans_${q._id}_${opt.optionId}`)
+    Markup.button.callback(opt.optionId, `edu_ans_${q._id}_${opt.optionId}`)
   );
 
   const keyboard = Markup.inlineKeyboard([
     optionButtons,
-    [Markup.button.callback('⬅️ Back to Practice List', 'edu_practice')],
+    [Markup.button.callback('❌ Quit Quiz', 'edu_quiz_quit')],
   ]);
 
   if (ctx.callbackQuery) {
@@ -398,13 +494,18 @@ const takeExamHandler = async (ctx, assessmentId) => {
       return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
     } catch (e) {}
   }
-  await ctx.replyWithMarkdown(text, keyboard);
+  return ctx.replyWithMarkdown(text, keyboard);
 };
 
 /**
  * Answer Question Handler with Protected Grading
+ * Records the answer into the active quiz wizard, shows immediate feedback,
+ * and offers the next question or the final results screen.
  */
 const answerQuestionHandler = async (ctx, questionId, optionId) => {
+  const quizState = ctx.session?.quizState;
+
+  // Load the question WITH the protected answer key fields for grading
   const question = await Question.findById(questionId)
     .select('+options.isCorrect +correctAnswerText')
     .lean();
@@ -416,11 +517,24 @@ const answerQuestionHandler = async (ctx, questionId, optionId) => {
   const chosenOption = question.options.find((o) => o.optionId === optionId);
   const correctOption = question.options.find((o) => o.isCorrect === true);
   const isCorrect = chosenOption ? chosenOption.isCorrect === true : false;
+  const maxPoints = question.points || 1;
+  const pointsEarned = isCorrect ? maxPoints : 0;
 
-  let text = isCorrect
-    ? `🎉 *Correct Answer!* ✅\n\n`
-    : `❌ *Incorrect Choice.*\n\n`;
+  // If a quiz wizard is active and this is the current question, record the answer
+  const inWizard = quizState && quizState.questionIds[quizState.currentIndex] === String(questionId);
+  if (inWizard) {
+    quizState.answers.push({
+      questionId: String(questionId),
+      selectedOptionId: optionId,
+      isCorrect,
+      pointsEarned,
+      maxPoints,
+      explanation: chosenOption?.explanation || question.generalExplanation || '',
+    });
+  }
 
+  // Build the immediate feedback screen
+  let text = isCorrect ? `🎉 *Correct!* ✅\n\n` : `❌ *Incorrect.*\n\n`;
   text += `*Question:* ${question.questionText}\n\n`;
   text += `Your Answer: *${optionId}.* ${chosenOption ? chosenOption.text : ''}\n`;
   if (!isCorrect && correctOption) {
@@ -430,10 +544,26 @@ const answerQuestionHandler = async (ctx, questionId, optionId) => {
     text += `💡 *Explanation:* ${chosenOption?.explanation || question.generalExplanation}\n\n`;
   }
 
-  const keyboard = Markup.inlineKeyboard([
-    [Markup.button.callback('📝 Another Practice Exam', 'edu_practice')],
-    [Markup.button.callback('⬅️ Education Menu', 'edu_menu')],
-  ]);
+  const keyboardRows = [];
+
+  if (inWizard) {
+    const answered = quizState.answers.length;
+    const isLast = answered >= quizState.totalQuestions;
+    if (isLast) {
+      keyboardRows.push([Markup.button.callback('📊 View Results', 'edu_quiz_results')]);
+    } else {
+      keyboardRows.push([
+        Markup.button.callback(`➡️ Next Question (${answered + 1}/${quizState.totalQuestions})`, 'edu_quiz_next'),
+      ]);
+    }
+    keyboardRows.push([Markup.button.callback('❌ Quit Quiz', 'edu_quiz_quit')]);
+  } else {
+    // No active wizard (stale message or expired session) — keep the legacy fallback
+    keyboardRows.push([Markup.button.callback('📝 Another Practice Exam', 'edu_practice')]);
+    keyboardRows.push([Markup.button.callback('⬅️ Education Menu', 'edu_menu')]);
+  }
+
+  const keyboard = Markup.inlineKeyboard(keyboardRows);
 
   if (ctx.callbackQuery) {
     try {
@@ -441,6 +571,222 @@ const answerQuestionHandler = async (ctx, questionId, optionId) => {
     } catch (e) {}
   }
   await ctx.replyWithMarkdown(text, keyboard);
+};
+
+/**
+ * Advance to the next question in the active quiz wizard
+ */
+const nextQuizQuestionHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery();
+    } catch (e) {}
+  }
+
+  const quizState = ctx.session?.quizState;
+  if (!quizState) {
+    return ctx.reply('📝 Your practice session has expired. Use /practice to start again.');
+  }
+
+  quizState.currentIndex += 1;
+  if (quizState.currentIndex >= quizState.totalQuestions) {
+    return showQuizResults(ctx);
+  }
+  return renderQuizQuestion(ctx);
+};
+
+/**
+ * Format seconds into a human-readable duration string
+ */
+const formatDuration = (seconds) => {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+};
+
+/**
+ * Compute the final score, persist it to StudentProgress, and show a results summary
+ */
+const showQuizResults = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery();
+    } catch (e) {}
+  }
+
+  const quizState = ctx.session?.quizState;
+  if (!quizState) {
+    return ctx.reply('📝 Your practice session has expired. Use /practice to start again.');
+  }
+
+  const answers = quizState.answers;
+  const totalQuestions = quizState.totalQuestions;
+  const correctCount = answers.filter((a) => a.isCorrect).length;
+  const score = answers.reduce((sum, a) => sum + (a.pointsEarned || 0), 0);
+  const totalPossible = answers.reduce((sum, a) => sum + (a.maxPoints || 0), 0);
+  const percentage = totalPossible > 0 ? Math.round((score / totalPossible) * 100) : 0;
+  const passed = percentage >= 50;
+  const timeSpentSeconds = Math.round((Date.now() - quizState.startTime) / 1000);
+
+  // Persist the attempt to StudentProgress (only when we have an authenticated user)
+  if (ctx.user?._id && quizState.assessmentId && quizState.courseId && quizState.universityId) {
+    try {
+      await StudentProgress.create({
+        user: ctx.user._id,
+        assessment: quizState.assessmentId,
+        course: quizState.courseId,
+        university: quizState.universityId,
+        answers: answers.map((a) => ({
+          question: a.questionId,
+          selectedOptionId: a.selectedOptionId,
+          textAnswer: '',
+          isCorrect: a.isCorrect,
+          pointsEarned: a.pointsEarned,
+          maxPoints: a.maxPoints,
+          explanation: a.explanation || '',
+        })),
+        score,
+        totalPossible,
+        percentage,
+        passed,
+        timeSpentSeconds,
+      });
+    } catch (err) {
+      console.warn('⚠️ [Quiz Results] Could not persist StudentProgress:', err.message);
+    }
+  }
+
+  // Build a results summary
+  const gradeEmoji = percentage >= 80 ? '🏆' : percentage >= 50 ? '✅' : '📘';
+  let text = `${gradeEmoji} *Quiz Complete — ${quizState.assessmentTitle}*\n`;
+  text += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  if (quizState.courseTitle) {
+    text += `📚 *Course:* ${quizState.courseTitle}\n`;
+  }
+  text += `✅ Correct: *${correctCount}/${totalQuestions}*\n`;
+  text += `📊 Score: *${score}/${totalPossible}* (${percentage}%)\n`;
+  text += `🎓 Result: ${passed ? '*PASSED*' : '*Needs Review*'}\n`;
+  text += `⏱️ Time Spent: ${formatDuration(timeSpentSeconds)}\n`;
+  text += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+
+  // Per-question breakdown
+  if (answers.length > 0) {
+    text += `\n*Answer Review:*\n`;
+    answers.forEach((a, i) => {
+      const mark = a.isCorrect ? '✅' : '❌';
+      text += `${mark} Q${i + 1}: ${a.selectedOptionId || '—'}\n`;
+    });
+  }
+
+  const keyboard = Markup.inlineKeyboard([
+    [Markup.button.callback('🔄 Retake Quiz', `edu_quiz_retake_${quizState.assessmentId}`)],
+    [
+      Markup.button.callback('📝 More Practice', 'edu_practice'),
+      Markup.button.callback('📊 My Progress', 'edu_progress'),
+    ],
+    [Markup.button.callback('⬅️ Education Menu', 'edu_menu')],
+  ]);
+
+  // Clear the wizard state now that results are shown
+  if (ctx.session) {
+    delete ctx.session.quizState;
+  }
+
+  if (ctx.callbackQuery) {
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+    } catch (e) {}
+  }
+  return ctx.replyWithMarkdown(text, keyboard);
+};
+
+/**
+ * Quit the active quiz wizard and return to the practice list
+ */
+const quitQuizHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery('Quiz cancelled');
+    } catch (e) {}
+  }
+  if (ctx.session) {
+    delete ctx.session.quizState;
+  }
+  return practiceHandler(ctx);
+};
+
+/**
+ * /myprogress command: show the user's recent assessment practice history & scores
+ */
+const progressHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    try {
+      await ctx.answerCbQuery();
+    } catch (e) {}
+  }
+
+  // Require an authenticated user with a stored profile
+  if (!ctx.user?._id) {
+    const text = '📊 *My Practice Progress*\n\nPlease log in or register to track your quiz history and scores.';
+    const keyboard = Markup.inlineKeyboard([[Markup.button.callback('⬅️ Education Menu', 'edu_menu')]]);
+    if (ctx.callbackQuery) {
+      try {
+        return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+      } catch (e) {}
+    }
+    return ctx.replyWithMarkdown(text, keyboard);
+  }
+
+  try {
+    const history = await StudentProgress.find({ user: ctx.user._id })
+      .populate('assessment', 'title assessmentType difficulty')
+      .populate('course', 'title courseCode')
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+
+    let text = '📊 *My Practice Progress*\n';
+    text += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+
+    if (!history || history.length === 0) {
+      text += `\nYou have not completed any practice assessments yet.\nStart one from the *Exam Practice* section to build your record.\n`;
+    } else {
+      // Aggregate summary
+      const totalAttempts = history.length;
+      const passedAttempts = history.filter((h) => h.passed).length;
+      const avgScore = totalAttempts > 0
+        ? Math.round(history.reduce((sum, h) => sum + (h.percentage || 0), 0) / totalAttempts)
+        : 0;
+      text += `📈 *Attempts:* ${totalAttempts}\n`;
+      text += `✅ *Passed:* ${passedAttempts}/${totalAttempts}\n`;
+      text += `📊 *Average Score:* ${avgScore}%\n`;
+      text += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+      text += `*Recent Attempts:*\n`;
+      history.forEach((h, i) => {
+        const title = h.assessment?.title || 'Assessment';
+        const type = h.assessment?.assessmentType ? `[${h.assessment.assessmentType.toUpperCase()}]` : '';
+        const mark = h.passed ? '✅' : '❌';
+        const date = h.createdAt ? new Date(h.createdAt).toLocaleDateString() : '';
+        text += `${mark} ${i + 1}. ${type} ${title.slice(0, 30)} — *${h.percentage || 0}%* (${h.score}/${h.totalPossible}) ${date}\n`;
+      });
+    }
+
+    const keyboard = Markup.inlineKeyboard([
+      [Markup.button.callback('📝 Take Practice', 'edu_practice')],
+      [Markup.button.callback('⬅️ Education Menu', 'edu_menu')],
+    ]);
+
+    if (ctx.callbackQuery) {
+      try {
+        return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+      } catch (e) {}
+    }
+    return ctx.replyWithMarkdown(text, keyboard);
+  } catch (err) {
+    console.warn('⚠️ [My Progress] Error loading history:', err.message);
+    return ctx.reply('⚠️ Could not load your progress right now. Please try again later.');
+  }
 };
 
 /**
@@ -568,7 +914,9 @@ const tutorHandler = async (ctx) => {
     });
   }
 
-  await ctx.replyWithMarkdown(replyText);
+  await ctx.replyWithMarkdown(replyText).catch(async () => {
+    return await ctx.reply(replyText);
+  });
 };
 
 /**
@@ -640,7 +988,8 @@ const educationCallbackHandler = async (ctx) => {
     if (uni && ctx.user) {
       ctx.user.selectedUniversity = uni._id;
       await ctx.user.save();
-      await ctx.answerCbQuery(`Set to ${uni.shortCode}`);
+      const uniConfirm = ctx.t ? ctx.t('universitySaved', { name: uni.name }) : `Set to ${uni.shortCode}`;
+      await ctx.answerCbQuery(uniConfirm.replace(/[*_`]/g, ''));
       return yearPromptHandler(ctx, `${uni.name} (${uni.shortCode})`);
     }
   }
@@ -674,7 +1023,8 @@ const educationCallbackHandler = async (ctx) => {
     if (course && ctx.user) {
       ctx.user.selectedCourse = course._id;
       await ctx.user.save();
-      await ctx.answerCbQuery(`Selected ${course.courseCode}`);
+      const courseConfirm = ctx.t ? ctx.t('courseSaved', { title: course.title, code: course.courseCode }) : `Selected ${course.courseCode}`;
+      await ctx.answerCbQuery(courseConfirm.replace(/[*_`]/g, ''));
 
       const uniName = course.university?.shortCode || 'University';
       const text = [
@@ -726,6 +1076,27 @@ const educationCallbackHandler = async (ctx) => {
     return answerQuestionHandler(ctx, qId, optId);
   }
 
+  // Quiz wizard navigation
+  if (data === 'edu_quiz_next') {
+    return nextQuizQuestionHandler(ctx);
+  }
+  if (data === 'edu_quiz_results') {
+    return showQuizResults(ctx);
+  }
+  if (data === 'edu_quiz_quit') {
+    return quitQuizHandler(ctx);
+  }
+  if (data.startsWith('edu_quiz_retake_')) {
+    const examId = data.replace('edu_quiz_retake_', '');
+    await ctx.answerCbQuery();
+    return takeExamHandler(ctx, examId);
+  }
+
+  // My Progress
+  if (data === 'edu_progress') {
+    return progressHandler(ctx);
+  }
+
   // View Project: edu_view_proj_<id>
   if (data.startsWith('edu_view_proj_')) {
     const projId = data.replace('edu_view_proj_', '');
@@ -749,5 +1120,6 @@ module.exports = {
   projectsHandler,
   viewProjectHandler,
   tutorHandler,
+  progressHandler,
   educationCallbackHandler,
 };

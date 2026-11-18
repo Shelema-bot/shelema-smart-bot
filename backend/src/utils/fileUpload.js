@@ -21,8 +21,25 @@ const storage = multer.diskStorage({
   },
 });
 
-// Allowed safe document extensions and mime types
-const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.doc', '.pptx', '.ppt', '.txt'];
+// Allowed safe extensions and mime types (Documents, Videos, Exam Papers, Archives)
+const ALLOWED_EXTENSIONS = [
+  '.pdf',
+  '.docx',
+  '.doc',
+  '.pptx',
+  '.ppt',
+  '.txt',
+  '.mp4',
+  '.webm',
+  '.mkv',
+  '.mov',
+  '.avi',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.zip',
+];
+
 const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'application/msword',
@@ -30,6 +47,15 @@ const ALLOWED_MIME_TYPES = [
   'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'text/plain',
+  'video/mp4',
+  'video/webm',
+  'video/x-matroska',
+  'video/quicktime',
+  'video/x-msvideo',
+  'image/png',
+  'image/jpeg',
+  'application/zip',
+  'application/x-zip-compressed',
 ];
 
 const fileFilter = (req, file, cb) => {
@@ -37,7 +63,11 @@ const fileFilter = (req, file, cb) => {
   if (ALLOWED_EXTENSIONS.includes(ext) || ALLOWED_MIME_TYPES.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error(`Invalid file format: ${ext}. Allowed formats: PDF, DOC, DOCX, PPT, PPTX, TXT.`));
+    cb(
+      new Error(
+        `Invalid file format: ${ext}. Allowed formats: PDF, DOC, DOCX, PPT, PPTX, TXT, MP4, WEBM, MKV, PNG, JPG, ZIP.`
+      )
+    );
   }
 };
 
@@ -45,7 +75,7 @@ const uploadDocument = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 25 * 1024 * 1024, // 25 MB max
+    fileSize: 100 * 1024 * 1024, // 100 MB max
   },
 });
 

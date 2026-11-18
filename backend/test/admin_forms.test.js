@@ -28,7 +28,7 @@ before(async () => {
       isAdmin: true,
       language: 'en',
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   adminToken = generateToken(adminUser);
 
@@ -44,7 +44,7 @@ before(async () => {
       isAdmin: false,
       language: 'en',
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   studentToken = generateToken(studentUser);
 });

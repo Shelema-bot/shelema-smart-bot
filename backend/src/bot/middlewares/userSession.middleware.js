@@ -1,9 +1,10 @@
 const User = require('../../models/User');
+const Session = require('../../models/Session');
 const config = require('../../config/env');
 const { getTranslation } = require('../../locales');
 
 /**
- * Middleware to load or register Telegram user and inject translation helper
+ * Middleware to load Telegram user and initialize session state
  */
 const userSessionMiddleware = async (ctx, next) => {
   if (!ctx.from) return next();
@@ -11,6 +12,11 @@ const userSessionMiddleware = async (ctx, next) => {
   // Initialize session state if not set
   if (!ctx.session) {
     ctx.session = {};
+  }
+
+  // Ensure default authentication state is tracked
+  if (ctx.session.isAuthenticated === undefined) {
+    ctx.session.isAuthenticated = false;
   }
 
   const telegramId = String(ctx.from.id);
@@ -27,27 +33,7 @@ const userSessionMiddleware = async (ctx, next) => {
   try {
     let user = await User.findOne({ telegramId });
 
-    if (!user) {
-      // Auto-register new Telegram user with MongoDB duplicate key protection
-      try {
-        user = await User.create({
-          telegramId,
-          username,
-          firstName,
-          lastName,
-          role: isOwnerAdmin ? 'admin' : 'user',
-          isAdmin: Boolean(isOwnerAdmin),
-          language: ['om', 'am'].includes(ctx.from.language_code) ? ctx.from.language_code : 'en',
-        });
-        console.log(`✨ [Telegram] Registered new user: ${user.fullName} (@${user.username || user.telegramId})`);
-      } catch (createErr) {
-        if (createErr.code === 11000) {
-          user = await User.findOne({ telegramId });
-        } else {
-          throw createErr;
-        }
-      }
-    } else {
+    if (user) {
       // Synchronize profile updates & admin role
       let hasChanged = false;
       if (username && username !== user.username) {
@@ -73,22 +59,38 @@ const userSessionMiddleware = async (ctx, next) => {
       if (hasChanged) {
         await user.save();
       }
+
+      // Attach user to context
+      ctx.user = user;
+      ctx.session.userId = user._id;
+      ctx.session.telegramId = telegramId;
+      ctx.session.role = user.role;
+      ctx.t = (key, params) => getTranslation(user.language, key, params);
+
+      // Verify active session record in MongoDB
+      if (!ctx.session.isAuthenticated) {
+        if (isOwnerAdmin && !ctx.session.isLoggedOut) {
+          ctx.session.isAuthenticated = true;
+        } else if (!ctx.session.isLoggedOut) {
+          const activeDbSession = await Session.getActiveSession(telegramId);
+          if (activeDbSession && activeDbSession.userId) {
+            ctx.session.isAuthenticated = true;
+            ctx.session.role = activeDbSession.role;
+            ctx.session.activeSessionId = activeDbSession._id;
+          }
+        }
+      }
+    } else {
+      ctx.user = null;
+      ctx.session.userId = null;
+      ctx.session.telegramId = telegramId;
+      ctx.session.role = 'user';
+      ctx.session.isAuthenticated = false;
+      ctx.t = (key, params) => getTranslation(ctx.from?.language_code || 'en', key, params);
     }
 
     if (user && user.isBlocked) {
       return ctx.reply('⛔ Your account has been temporarily suspended.');
-    }
-
-    // Attach user to Telegraf context
-    ctx.user = user;
-    ctx.t = (key) => getTranslation(user.language, key);
-
-    // Maintain in-bot authenticated session state
-    ctx.session.userId = user ? user._id : null;
-    ctx.session.telegramId = telegramId;
-    ctx.session.role = user ? user.role : 'user';
-    if (ctx.session.isAuthenticated === undefined) {
-      ctx.session.isAuthenticated = true;
     }
 
     return next();

@@ -33,6 +33,7 @@ const locales = {
       '/practice - Take practice exams & quizzes',
       '/projects - Explore worked CS projects & code',
       '/tutor <question> - Ask AI Tutor with grounded course context',
+      '/myprogress - View your quiz scores & attempt history',
       '/language - Change your language preference',
       '/profile - View your profile details',
       '/social - View official social media profiles',
@@ -74,6 +75,7 @@ const locales = {
       '/practice - Qormaata shaakalaa fi gaaffilee hojjadhu',
       '/projects - Piroojektiiwwan koodii wajjin qophaa\'an ilaali',
       '/tutor <gaaffii> - Gargaaraa AI gaafadhu',
+      '/myprogress - Qormaata shaakalaa fi milkaa\'ina kee ilaali',
       '/language - Afaan filatte jijjiiri',
       '/profile - Odeeffannoo eenyummaa kee ilaali',
       '/social - Marsariitii fi miidiyaa hawaasaa ilaali',
@@ -115,6 +117,7 @@ const locales = {
       '/practice - የፈተና ልምምዶችን ለመስራት',
       '/projects - ዝግጁ ፕሮጀክቶችን ከኮድ ጋር ለማየት',
       '/tutor <ጥያቄ> - የአይአይ አስተማሪውን ለመጠየቅ',
+      '/myprogress - የፈተና ውጤቶችዎን እና ታሪክን ይመልከቱ',
       '/language - የመረጡትን ቋንቋ ለመቀየር',
       '/profile - የእርስዎን መገለጫ ለማየት',
       '/social - የማህበራዊ ሚዲያ ገጾቻችንን ለማየት',
@@ -132,9 +135,17 @@ const locales = {
   },
 };
 
-const getTranslation = (lang, key) => {
+const getTranslation = (lang, key, params) => {
   const language = locales[lang] ? lang : 'en';
-  return locales[language][key] || locales.en[key] || key;
+  let str = locales[language][key] || locales.en[key] || key;
+  // Interpolate {placeholder} tokens from an optional params object, e.g.
+  // getTranslation('om', 'universitySaved', { name: 'AAU' }) -> "...*AAU*..."
+  if (params && typeof params === 'object') {
+    str = str.replace(/\{(\w+)\}/g, (match, name) =>
+      params[name] !== undefined ? String(params[name]) : match
+    );
+  }
+  return str;
 };
 
 module.exports = {

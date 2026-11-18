@@ -1,8 +1,9 @@
 const { Markup } = require('telegraf');
 const config = require('../../config/env');
+const requireAdmin = require('../middlewares/requireAdmin.middleware');
 
 /**
- * Handle /channels and /social commands
+ * Handle /channels and /social commands (Restricted to Administrators only)
  * Returns structured channels, community groups, resource repositories, and portfolio links
  */
 const channelsHandler = async (ctx) => {
@@ -10,6 +11,16 @@ const channelsHandler = async (ctx) => {
     try {
       await ctx.answerCbQuery();
     } catch (e) {}
+  }
+
+  // Enforce strict administrator-only lockdown
+  let isAuthorized = false;
+  await requireAdmin(ctx, () => {
+    isAuthorized = true;
+  });
+
+  if (!isAuthorized) {
+    return;
   }
 
   const buttons = [

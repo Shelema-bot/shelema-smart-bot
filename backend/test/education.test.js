@@ -183,3 +183,244 @@ test('Worked project creation, category filtering, and retrieval', async () => {
     server.close();
   }
 });
+
+test('Admin can create, update, and delete a Course', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Create Course
+    const createRes = await fetch(`http://localhost:${port}/api/education/courses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Advanced Compiler Design',
+        courseCode: 'COSC4099',
+        creditHours: 4,
+        ects: 6,
+        academicYear: 4,
+        semester: 2,
+        universityId: testUni._id,
+        description: 'Lexical analysis, parsing, and LLVM intermediate code generation.',
+        prerequisites: ['CoSc2031'],
+        learningObjectives: ['Build a recursive descent parser'],
+      }),
+    });
+
+    assert.strictEqual(createRes.status, 201);
+    const createBody = await createRes.json();
+    assert.strictEqual(createBody.status, 'ok');
+    const createdCourseId = createBody.course._id;
+    assert.strictEqual(createBody.course.courseCode, 'COSC4099');
+
+    // 2. Update Course
+    const updateRes = await fetch(`http://localhost:${port}/api/education/courses/${createdCourseId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Modern Compiler Architecture',
+        creditHours: 5,
+      }),
+    });
+
+    assert.strictEqual(updateRes.status, 200);
+    const updateBody = await updateRes.json();
+    assert.strictEqual(updateBody.course.title, 'Modern Compiler Architecture');
+    assert.strictEqual(updateBody.course.creditHours, 5);
+
+    // 3. Delete Course
+    const deleteRes = await fetch(`http://localhost:${port}/api/education/courses/${createdCourseId}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+
+    assert.strictEqual(deleteRes.status, 200);
+    const deleteBody = await deleteRes.json();
+    assert.strictEqual(deleteBody.status, 'ok');
+
+    // Verify course is gone
+    const checkRes = await fetch(`http://localhost:${port}/api/education/courses/${createdCourseId}`);
+    assert.strictEqual(checkRes.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('Admin can upload, update, and delete Video Tutorials and Exam Papers', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Upload Video Tutorial
+    const uploadRes = await fetch(`http://localhost:${port}/api/education/resources/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Binary Search Trees & Heaps Video Lecture',
+        description: 'Comprehensive 45-minute lecture on BST search, insertion, and balancing.',
+        courseId: testCourse._id,
+        documentType: 'video_tutorial',
+        fileFormat: 'youtube',
+        videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        fileUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        instructorName: 'Dr. Gemechu',
+        durationMinutes: 45,
+        provenanceType: 'youtube_channel',
+      }),
+    });
+
+    assert.strictEqual(uploadRes.status, 201);
+    const uploadBody = await uploadRes.json();
+    assert.strictEqual(uploadBody.status, 'ok');
+    const resourceId = uploadBody.resource._id;
+    assert.strictEqual(uploadBody.resource.documentType, 'video_tutorial');
+    assert.strictEqual(uploadBody.resource.durationMinutes, 45);
+
+    // 2. Update Resource
+    const updateRes = await fetch(`http://localhost:${port}/api/education/resources/${resourceId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'AVL & Red-Black Trees Video Masterclass',
+        durationMinutes: 60,
+      }),
+    });
+
+    assert.strictEqual(updateRes.status, 200);
+    const updateBody = await updateRes.json();
+    assert.strictEqual(updateBody.resource.title, 'AVL & Red-Black Trees Video Masterclass');
+    assert.strictEqual(updateBody.resource.durationMinutes, 60);
+
+    // 3. Verify Resource toggle
+    const verifyRes = await fetch(`http://localhost:${port}/api/education/resources/${resourceId}/verify`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        verificationStatus: 'verified',
+      }),
+    });
+    assert.strictEqual(verifyRes.status, 200);
+
+    // 4. Delete Resource
+    const deleteRes = await fetch(`http://localhost:${port}/api/education/resources/${resourceId}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+    assert.strictEqual(deleteRes.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('Admin can create, inspect with answers, update, and delete Assessments', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Create Exam
+    const createRes = await fetch(`http://localhost:${port}/api/education/assessments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Algorithms Final Mock Examination',
+        instructions: 'Answer all 40 questions within 120 minutes.',
+        courseId: testCourse._id,
+        assessmentType: 'mock_exam',
+        timeLimitMinutes: 120,
+        totalMarks: 100,
+        difficulty: 'advanced',
+      }),
+    });
+
+    assert.strictEqual(createRes.status, 201);
+    const createBody = await createRes.json();
+    const examId = createBody.assessment._id;
+
+    // 2. Add question to Exam
+    const addQRes = await fetch(`http://localhost:${port}/api/education/assessments/${examId}/questions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        questionText: 'Which graph algorithm uses a min-priority queue to find single-source shortest paths?',
+        questionType: 'multiple_choice',
+        options: [
+          { optionId: 'A', text: 'Kruskal Algorithm', isCorrect: false },
+          { optionId: 'B', text: 'Dijkstra Algorithm', isCorrect: true, explanation: 'Dijkstra uses a min-priority queue.' },
+          { optionId: 'C', text: 'Floyd-Warshall', isCorrect: false },
+          { optionId: 'D', text: 'Bellman-Ford', isCorrect: false },
+        ],
+        points: 5,
+      }),
+    });
+
+    assert.strictEqual(addQRes.status, 201);
+
+    // 3. Inspect Exam WITH answers (Admin endpoint)
+    const adminInspectRes = await fetch(`http://localhost:${port}/api/education/assessments/${examId}/admin`, {
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+
+    assert.strictEqual(adminInspectRes.status, 200);
+    const inspectBody = await adminInspectRes.json();
+    assert.strictEqual(inspectBody.questions.length, 1);
+    // Correct key is visible to admin
+    const optionB = inspectBody.questions[0].options.find((o) => o.optionId === 'B');
+    assert.strictEqual(optionB.isCorrect, true);
+
+    // 4. Update Exam metadata
+    const updateRes = await fetch(`http://localhost:${port}/api/education/assessments/${examId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'National Exit Exam Mock 2026',
+        difficulty: 'advanced',
+      }),
+    });
+
+    assert.strictEqual(updateRes.status, 200);
+    const updateBody = await updateRes.json();
+    assert.strictEqual(updateBody.assessment.title, 'National Exit Exam Mock 2026');
+
+    // 5. Delete Exam
+    const deleteRes = await fetch(`http://localhost:${port}/api/education/assessments/${examId}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+
+    assert.strictEqual(deleteRes.status, 200);
+  } finally {
+    server.close();
+  }
+});

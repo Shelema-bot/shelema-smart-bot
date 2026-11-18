@@ -8,8 +8,10 @@ const { protect } = require('../../middlewares/auth.middleware');
 
 const router = express.Router();
 
-router.post('/chat', chatWithTutor);
-router.post('/generate-quiz', generatePracticeQuiz);
+// All tutor endpoints require authentication: they trigger paid Gemini API
+// calls, so anonymous access would allow quota abuse.
+router.post('/chat', protect, chatWithTutor);
+router.post('/generate-quiz', protect, generatePracticeQuiz);
 router.get('/history/:courseId', protect, getConversationHistory);
 
 module.exports = router;

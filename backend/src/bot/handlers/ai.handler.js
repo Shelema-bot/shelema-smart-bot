@@ -1,6 +1,31 @@
 const { Markup } = require('telegraf');
 const aiTutorService = require('../../services/aiTutor.service');
+const AiEducationConversation = require('../../models/education/AiEducationConversation');
 const User = require('../../models/User');
+
+/**
+ * Simple in-memory per-user rate limiter to protect the shared Gemini quota from
+ * abuse. Generous window so legitimate study use (and the test suite) are unaffected.
+ * Keyed by Telegram ID; resets with process restart.
+ */
+const AI_RATE_LIMIT_MAX = 30; // max requests per window per user
+const AI_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10-minute rolling window
+const aiUsageMap = new Map(); // telegramId -> number[] (timestamps)
+
+const checkAiRateLimit = (telegramId) => {
+  if (!telegramId) return { allowed: true };
+  const now = Date.now();
+  const windowStart = now - AI_RATE_LIMIT_WINDOW_MS;
+  const recent = (aiUsageMap.get(telegramId) || []).filter((ts) => ts > windowStart);
+  if (recent.length >= AI_RATE_LIMIT_MAX) {
+    const retryInSec = Math.ceil((recent[0] + AI_RATE_LIMIT_WINDOW_MS - now) / 1000);
+    aiUsageMap.set(telegramId, recent);
+    return { allowed: false, retryInSec };
+  }
+  recent.push(now);
+  aiUsageMap.set(telegramId, recent);
+  return { allowed: true };
+};
 
 /**
  * Handle /ai command or "🤖 AI Assistant" button
@@ -13,12 +38,13 @@ const aiCommandHandler = async (ctx) => {
     } catch (e) {}
   }
 
-  // Extract query if typed: "/ai what is recursion?"
+  // Extract query if typed: "/ai what is recursion?" or "/ask what is recursion?"
   let query = '';
   if (ctx.message && ctx.message.text) {
     const raw = ctx.message.text.trim();
-    if (/^\/ai/i.test(raw)) {
-      query = raw.replace(/^\/ai(@\w+)?\s*/i, '').trim();
+    const match = raw.match(/^\/(?:ai|ask|gemini)(?:@\w+)?\s*(.*)$/is);
+    if (match && match[1]) {
+      query = match[1].trim();
     }
   }
 
@@ -75,16 +101,41 @@ const aiCommandHandler = async (ctx) => {
  */
 const processAiQuery = async (ctx, query, language = 'en') => {
   try {
+    // Rate-limit check first so a throttled user never triggers a paid Gemini call
+    const telegramId = String(ctx.from?.id || '');
+    const rate = checkAiRateLimit(telegramId);
+    if (!rate.allowed) {
+      return ctx
+        .replyWithMarkdown(
+          `⏳ *Slow down a little.*\nYou've sent a lot of questions in a short time. Please wait about *${rate.retryInSec}s* before asking again.\n_This limit keeps the shared AI service available for everyone._`
+        )
+        .catch(() =>
+          ctx.reply(`⏳ Slow down a little — please wait about ${rate.retryInSec}s before asking again.`)
+        );
+    }
+
     if (ctx.sendChatAction) {
       await ctx.sendChatAction('typing').catch(() => {});
     }
 
-    const waitMsg = await ctx.reply('🤔 _Consulting Shelema AI Assistant..._', {
-      parse_mode: 'Markdown',
-    });
+    let waitMsg = null;
+    try {
+      waitMsg = await ctx.reply('🤔 _Consulting Shelema AI Assistant..._', {
+        parse_mode: 'Markdown',
+      });
+    } catch (e) {
+      waitMsg = await ctx.reply('🤔 Consulting Shelema AI Assistant...').catch(() => null);
+    }
+
+    // Ground the assistant in the user's selected course/university when available,
+    // so general /ai questions benefit from the same verified context as /tutor
+    const courseId = ctx.user?.selectedCourse || null;
+    const universityId = ctx.user?.selectedUniversity || null;
 
     const aiResponse = await aiTutorService.askTutor({
       query,
+      courseId,
+      universityId,
       language,
       conversationHistory: ctx.session?.aiHistory || [],
     });
@@ -105,7 +156,58 @@ const processAiQuery = async (ctx, query, language = 'en') => {
       ctx.session.step = 'awaiting_ai_query';
     }
 
-    const header = `🤖 *AI Assistant Response:*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+    // Persist the exchange to the user's AI conversation log so it survives restarts
+    if (ctx.user?._id) {
+      try {
+        const filter = { user: ctx.user._id };
+        // course: null matches both null and missing fields in MongoDB
+        filter.course = courseId || null;
+
+        let conversation = await AiEducationConversation.findOne(filter);
+        if (!conversation) {
+          conversation = new AiEducationConversation({
+            user: ctx.user._id,
+            course: courseId || undefined,
+            university: universityId || undefined,
+            language,
+            messages: [],
+          });
+        }
+        conversation.language = language;
+        conversation.course = courseId || conversation.course || undefined;
+        conversation.university = universityId || conversation.university || undefined;
+        conversation.messages.push({ role: 'user', content: query, timestamp: new Date() });
+        conversation.messages.push({
+          role: 'assistant',
+          content: rawAnswer,
+          sourcesUsed: aiResponse.sourcesUsed || [],
+          isGrounded: Boolean(aiResponse.isGrounded),
+          timestamp: new Date(),
+        });
+        // Cap stored history to the most recent 50 messages to keep documents manageable
+        if (conversation.messages.length > 50) {
+          conversation.messages = conversation.messages.slice(-50);
+        }
+        await conversation.save();
+      } catch (err) {
+        console.warn('⚠️ [AI Handler] Could not persist AI conversation:', err.message);
+      }
+    }
+
+    // Surface grounded sources and a grounding badge when verified context was used
+    let groundingBadge = '';
+    let sourcesBlock = '';
+    if (aiResponse?.isGrounded) {
+      groundingBadge = '📚 ';
+    }
+    if (Array.isArray(aiResponse?.sourcesUsed) && aiResponse.sourcesUsed.length > 0) {
+      sourcesBlock = '\n\n📚 *Referenced Verified Sources:*';
+      aiResponse.sourcesUsed.forEach((s) => {
+        sourcesBlock += `\n• ${s.title || 'Untitled'} (${s.verificationStatus || 'verified'})`;
+      });
+    }
+
+    const header = `${groundingBadge}🤖 *AI Assistant Response:*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
     const footer = `\n━━━━━━━━━━━━━━━━━━━━━━━━━\n✍️ _Type another question below, or use the menu:_`;
 
     const keyboard = Markup.inlineKeyboard([
@@ -113,21 +215,37 @@ const processAiQuery = async (ctx, query, language = 'en') => {
         Markup.button.callback('💬 Ask Another', 'menu_ai'),
         Markup.button.callback('🎛️ Main Menu', 'menu_main'),
       ],
+      [
+        Markup.button.callback('❌ Cancel', 'ai_cancel'),
+      ],
     ]);
 
     // Telegraf markdown message length safety (max 4096 chars)
-    let fullText = `${header}${rawAnswer}${footer}`;
+    const sourcesPrefix = sourcesBlock ? sourcesBlock : '';
+    let fullText = `${header}${rawAnswer}${sourcesPrefix}${footer}`;
     if (fullText.length > 4000) {
-      fullText = `${header}${rawAnswer.slice(0, 3800)}...\n\n_(Truncated for Telegram message limit)_${footer}`;
+      const budget = 4000 - header.length - sourcesPrefix.length - footer.length - 60;
+      const truncated = rawAnswer.slice(0, Math.max(200, budget));
+      fullText = `${header}${truncated}...\n\n_(Truncated for Telegram message limit)_${sourcesPrefix}${footer}`;
     }
 
     try {
-      await ctx.telegram.deleteMessage(ctx.chat.id, waitMsg.message_id).catch(() => {});
+      if (waitMsg && waitMsg.message_id && ctx.chat) {
+        await ctx.telegram.deleteMessage(ctx.chat.id, waitMsg.message_id).catch(() => {});
+      }
     } catch (e) {}
+
+    const safeFallbackAnswer =
+      rawAnswer.length > 3900
+        ? `${rawAnswer.slice(0, 3800)}...\n\n(Truncated for Telegram message limit)`
+        : rawAnswer;
 
     return await ctx.replyWithMarkdown(fullText, keyboard).catch(async () => {
       // Fallback without markdown parsing if response has special unescaped markdown chars
-      return await ctx.reply(`${rawAnswer}\n\nType another question or return to main menu:`, keyboard);
+      return await ctx.reply(
+        `${safeFallbackAnswer}\n\nType another question or return to main menu:`,
+        keyboard
+      );
     });
   } catch (err) {
     console.error('❌ [AI Handler Error]:', err.message);

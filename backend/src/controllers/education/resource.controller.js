@@ -38,6 +38,8 @@ const getResources = async (req, res, next) => {
         filter.fileFormat = { $in: ['ppt', 'pptx'] };
       } else if (fmt === 'doc' || fmt === 'docx') {
         filter.fileFormat = { $in: ['doc', 'docx'] };
+      } else if (fmt === 'video' || fmt === 'youtube') {
+        filter.fileFormat = { $in: ['mp4', 'webm', 'mkv', 'mov', 'video', 'youtube'] };
       } else {
         filter.fileFormat = fmt;
       }
@@ -107,7 +109,7 @@ const getResourceById = async (req, res, next) => {
 };
 
 /**
- * Upload a learning document or add verified document reference
+ * Upload a learning document, exam paper, or video tutorial
  * POST /api/education/resources/upload
  */
 const uploadResource = async (req, res, next) => {
@@ -116,11 +118,14 @@ const uploadResource = async (req, res, next) => {
       title,
       description,
       courseId,
-      documentType,
+      documentType = 'lecture_notes',
       sourceUrl,
       sourceDocument,
       provenanceType,
       curriculumVersion,
+      videoUrl,
+      instructorName,
+      durationMinutes,
     } = req.body;
 
     const course = await Course.findById(courseId);
@@ -141,22 +146,28 @@ const uploadResource = async (req, res, next) => {
       mimeType = req.file.mimetype;
       const ext = path.extname(req.file.originalname).replace('.', '').toLowerCase();
       fileFormat = ext || 'pdf';
-    } else if (req.body.fileUrl) {
-      fileUrl = req.body.fileUrl;
+    } else if (req.body.fileUrl || videoUrl) {
+      fileUrl = req.body.fileUrl || videoUrl;
       originalFileName = req.body.originalFileName || title;
-      fileFormat = req.body.fileFormat || 'pdf';
+      if (videoUrl || documentType === 'video_tutorial') {
+        const isYT = /youtu\.?be/i.test(fileUrl);
+        fileFormat = isYT ? 'youtube' : (req.body.fileFormat || 'video');
+        mimeType = isYT ? 'text/html' : 'video/mp4';
+      } else {
+        fileFormat = req.body.fileFormat || 'pdf';
+      }
     } else {
       return res.status(400).json({
         status: 'error',
-        message: 'A document file upload or fileUrl reference is required.',
+        message: 'A file upload, video URL, or document link is required.',
       });
     }
 
     const User = require('../../models/User');
     const adminFallback = await User.findOne({ role: 'admin' });
     const uploaderId = req.user ? req.user._id : (adminFallback ? adminFallback._id : course.university);
-    const isAdminOrStaff = (req.user && req.user.isStaff()) || !req.user;
-    const isOfficial = (provenanceType === 'official_university' || provenanceType === 'telegram_channel') && isAdminOrStaff;
+    const isAdminOrStaff = (req.user && (req.user.role === 'admin' || req.user.role === 'moderator' || (req.user.isStaff && req.user.isStaff()))) || !req.user;
+    const isOfficial = (provenanceType === 'official_university' || provenanceType === 'telegram_channel' || provenanceType === 'youtube_channel') && isAdminOrStaff;
 
     const resource = await LearningResource.create({
       title: title.trim(),
@@ -169,23 +180,108 @@ const uploadResource = async (req, res, next) => {
       documentType,
       fileFormat,
       fileUrl,
+      videoUrl: videoUrl || (fileFormat === 'youtube' || fileFormat === 'video' ? fileUrl : ''),
+      instructorName: instructorName || '',
+      durationMinutes: durationMinutes ? parseInt(durationMinutes, 10) : 0,
       originalFileName,
       fileSizeBytes,
       mimeType,
       sourceUrl: sourceUrl || '',
       sourceDocument: sourceDocument || '',
-      provenanceType: provenanceType || 'admin_uploaded',
-      verificationStatus: isOfficial ? 'verified' : 'pending_review',
+      provenanceType: provenanceType || (isAdminOrStaff ? 'admin_uploaded' : 'admin_uploaded'),
+      verificationStatus: isAdminOrStaff ? 'verified' : (isOfficial ? 'verified' : 'pending_review'),
       uploadedBy: uploaderId,
-      reviewer: isOfficial ? uploaderId : undefined,
-      verifiedAt: isOfficial ? new Date() : undefined,
+      reviewer: isAdminOrStaff ? uploaderId : undefined,
+      verifiedAt: isAdminOrStaff ? new Date() : undefined,
       curriculumVersion: curriculumVersion || '',
     });
 
     res.status(201).json({
       status: 'ok',
-      message: 'Learning resource uploaded successfully.',
+      message: 'Resource uploaded successfully.',
       resource,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update an existing learning resource or video tutorial
+ * PUT /api/education/resources/:id
+ */
+const updateResource = async (req, res, next) => {
+  try {
+    const resource = await LearningResource.findById(req.params.id);
+    if (!resource) {
+      return res.status(404).json({ status: 'error', message: 'Resource not found.' });
+    }
+
+    const updates = { ...req.body };
+    if (updates.durationMinutes) updates.durationMinutes = parseInt(updates.durationMinutes, 10);
+    if (updates.title) updates.title = updates.title.trim();
+
+    // If new file attached in update
+    if (req.file) {
+      updates.fileUrl = `/uploads/education/${req.file.filename}`;
+      updates.originalFileName = req.file.originalname;
+      updates.fileSizeBytes = req.file.size;
+      updates.mimeType = req.file.mimetype;
+      const ext = path.extname(req.file.originalname).replace('.', '').toLowerCase();
+      updates.fileFormat = ext || 'pdf';
+    }
+
+    // If video URL passed
+    if (updates.videoUrl && !updates.fileUrl) {
+      updates.fileUrl = updates.videoUrl;
+      const isYT = /youtu\.?be/i.test(updates.videoUrl);
+      updates.fileFormat = isYT ? 'youtube' : 'video';
+    }
+
+    const updated = await LearningResource.findByIdAndUpdate(req.params.id, updates, {
+      returnDocument: 'after',
+      runValidators: true,
+    }).populate('course', 'title courseCode academicYear semester');
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Resource updated successfully.',
+      resource: updated,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete a learning resource / file / video tutorial
+ * DELETE /api/education/resources/:id
+ */
+const deleteResource = async (req, res, next) => {
+  try {
+    const resource = await LearningResource.findById(req.params.id);
+    if (!resource) {
+      return res.status(404).json({ status: 'error', message: 'Resource not found.' });
+    }
+
+    // Remove local file if it exists
+    if (resource.fileUrl && resource.fileUrl.startsWith('/uploads/education/')) {
+      const filename = path.basename(resource.fileUrl);
+      const filePath = path.join(uploadDir, filename);
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch (e) {
+          console.warn(`Could not delete file ${filePath}:`, e.message);
+        }
+      }
+    }
+
+    await LearningResource.findByIdAndDelete(req.params.id);
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'Resource deleted successfully.',
     });
   } catch (error) {
     next(error);
@@ -269,6 +365,8 @@ module.exports = {
   getResources,
   getResourceById,
   uploadResource,
+  updateResource,
+  deleteResource,
   downloadResource,
   verifyResource,
 };

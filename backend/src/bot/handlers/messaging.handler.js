@@ -19,8 +19,8 @@ const supportCommandHandler = async (ctx) => {
   let content = '';
   if (ctx.message && ctx.message.text) {
     const raw = ctx.message.text.trim();
-    if (/^\/(support|message)/i.test(raw)) {
-      content = raw.replace(/^\/(support|message)(@\w+)?\s*/i, '').trim();
+    if (/^\/(support|message|dm|directmessage|msg)/i.test(raw)) {
+      content = raw.replace(/^\/(support|message|dm|directmessage|msg)(@\w+)?\s*/i, '').trim();
     }
   }
 
@@ -203,23 +203,17 @@ const adminReplyCommandHandler = async (ctx) => {
   const replyText = match[2];
 
   try {
-    const targetUser = await User.findOne({ telegramId: targetTelegramId });
-    if (!targetUser) {
-      return ctx.reply(`❌ User with Telegram ID ${targetTelegramId} was not found.`);
-    }
-
-    // Deliver via Telegraf
-    await ctx.telegram.sendMessage(
+    const { targetUser } = await messagingService.sendReplyByTelegramId({
+      adminUser: ctx.user,
       targetTelegramId,
-      `💬 *Official Reply from Administration:*\n\n${replyText}`,
-      { parse_mode: 'Markdown' }
-    );
-
-    ctx.reply(`✅ Reply delivered successfully to ${targetUser.fullName} (\`${targetTelegramId}\`).`, {
-      parse_mode: 'Markdown',
+      replyText,
     });
+
+    ctx.replyWithMarkdown(
+      `✅ *Reply delivered & recorded.*\nRecipient: ${targetUser.fullName} (\`${targetTelegramId}\`)\nThe exchange is now logged in the support inbox thread.`
+    );
   } catch (err) {
-    ctx.reply(`❌ Delivery failed: ${err.message}`);
+    ctx.reply(`❌ Delivery issue: ${err.message}`);
   }
 };
 
