@@ -7,6 +7,7 @@ import DashboardOverview from './pages/DashboardOverview';
 import UserManagement from './pages/UserManagement';
 import EducationCenter from './pages/EducationCenter';
 import DirectMessaging from './pages/DirectMessaging';
+import DynamicFormBuilder from './pages/DynamicFormBuilder';
 import ModulePlaceholder from './components/ModulePlaceholder';
 import api from './services/api';
 
@@ -60,19 +61,7 @@ const DashboardContent = () => {
           />
         );
       case 'forms':
-        return (
-          <ModulePlaceholder
-            title="Dynamic Form Builder"
-            moduleNumber="4"
-            description="Drag-and-drop form creator with automated sequential Telegram question flows."
-            features={[
-              'Admin form builder (Text, Number, Date, Phone, Multiple Choice)',
-              'Automatic Start Form button generation inside Telegram',
-              'Sequential question wizard for subscribers',
-              'Direct submission forwarding to administrators & CSV export',
-            ]}
-          />
-        );
+        return <DynamicFormBuilder />;
       case 'ai':
         return (
           <ModulePlaceholder

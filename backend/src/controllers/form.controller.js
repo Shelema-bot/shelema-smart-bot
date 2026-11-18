@@ -207,9 +207,59 @@ const getFormSubmissions = async (req, res, next) => {
     res.status(200).json({
       status: 'ok',
       formTitle: form.title,
+      formFields: form.fields || [],
       totalSubmissions: submissions.length,
       submissions,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Export form submissions as CSV (Admin only)
+ * GET /api/forms/:id/export-csv
+ */
+const exportFormCsv = async (req, res, next) => {
+  try {
+    const form = await Form.findById(req.params.id).lean();
+    if (!form) {
+      return res.status(404).json({ status: 'error', message: 'Form not found.' });
+    }
+
+    const submissions = await FormSubmission.find({ form: req.params.id })
+      .sort({ createdAt: -1 })
+      .populate('user', 'username fullName telegramId')
+      .lean();
+
+    const fields = form.fields || [];
+    const headerRow = ['Submission ID', 'Telegram ID', 'Telegram Username', 'Full Name', 'Submitted At'];
+    fields.forEach((f) => headerRow.push(`"${(f.label || f.name).replace(/"/g, '""')}"`));
+
+    const csvRows = [headerRow.join(',')];
+
+    submissions.forEach((sub) => {
+      const answers = sub.answers instanceof Map ? Object.fromEntries(sub.answers) : (sub.answers || {});
+      const row = [
+        `"${sub._id}"`,
+        `"${sub.telegramId || ''}"`,
+        `"${(sub.telegramUsername || '').replace(/"/g, '""')}"`,
+        `"${(sub.fullName || '').replace(/"/g, '""')}"`,
+        `"${new Date(sub.submittedAt || sub.createdAt).toISOString()}"`,
+      ];
+      fields.forEach((f) => {
+        const val = answers[f.name] !== undefined ? String(answers[f.name]) : '';
+        row.push(`"${val.replace(/"/g, '""')}"`);
+      });
+      csvRows.push(row.join(','));
+    });
+
+    const csvContent = '\uFEFF' + csvRows.join('\r\n');
+    const safeTitle = (form.title || 'form').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}_submissions_${Date.now()}.csv"`);
+    res.status(200).send(csvContent);
   } catch (error) {
     next(error);
   }
@@ -223,4 +273,5 @@ module.exports = {
   deleteForm,
   submitForm,
   getFormSubmissions,
+  exportFormCsv,
 };

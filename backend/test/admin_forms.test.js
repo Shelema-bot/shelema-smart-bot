@@ -181,7 +181,75 @@ test('GET /api/forms/:id/submissions returns responses to admin', async () => {
     const body = await res.json();
     assert.strictEqual(body.status, 'ok');
     assert.strictEqual(body.totalSubmissions, 1);
+    assert.ok(Array.isArray(body.formFields));
     assert.strictEqual(body.submissions[0].telegramId, '999999002');
+  } finally {
+    server.close();
+  }
+});
+
+test('GET /api/forms/:id/export-csv streams CSV file to admin', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const form = await Form.findOne({ title: 'Test Form: CS Student Feedback' });
+    const res = await fetch(`http://localhost:${port}/api/forms/${form._id}/export-csv`, {
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+
+    assert.strictEqual(res.status, 200);
+    assert.ok(res.headers.get('content-type').includes('text/csv'));
+    assert.ok(res.headers.get('content-disposition').includes('attachment; filename='));
+
+    const csvText = await res.text();
+    assert.ok(csvText.includes('Submission ID'));
+    assert.ok(csvText.includes('Student ID'));
+    assert.ok(csvText.includes('UGR/1234/15'));
+    assert.ok(csvText.includes('Test Student'));
+  } finally {
+    server.close();
+  }
+});
+
+test('PUT and PATCH /api/forms/:id update and toggle form active status', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    const form = await Form.findOne({ title: 'Test Form: CS Student Feedback' });
+
+    // 1. PATCH toggle isActive to false
+    const patchRes = await fetch(`http://localhost:${port}/api/forms/${form._id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ isActive: false }),
+    });
+    assert.strictEqual(patchRes.status, 200);
+    const patchBody = await patchRes.json();
+    assert.strictEqual(patchBody.form.isActive, false);
+
+    // 2. PUT update title
+    const putRes = await fetch(`http://localhost:${port}/api/forms/${form._id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Updated Test Form: CS Student Feedback 2026',
+        isActive: true,
+      }),
+    });
+    assert.strictEqual(putRes.status, 200);
+    const putBody = await putRes.json();
+    assert.strictEqual(putBody.form.title, 'Updated Test Form: CS Student Feedback 2026');
+    assert.strictEqual(putBody.form.isActive, true);
   } finally {
     server.close();
   }
