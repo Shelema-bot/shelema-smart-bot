@@ -1,5 +1,6 @@
 const { Markup } = require('telegraf');
 const config = require('../../config/env');
+const SystemSetting = require('../../models/SystemSetting');
 const requireAdmin = require('../middlewares/requireAdmin.middleware');
 
 /**
@@ -23,33 +24,43 @@ const channelsHandler = async (ctx) => {
     return;
   }
 
+  let social = config.social;
+  try {
+    const globalSettings = await SystemSetting.getGlobalSettings();
+    if (globalSettings && globalSettings.socialLinks) {
+      social = { ...config.social, ...globalSettings.socialLinks.toObject?.() || globalSettings.socialLinks };
+    }
+  } catch (e) {
+    // Fallback to env config if DB unavailable
+  }
+
   const buttons = [
     [
-      Markup.button.url('📢 Official Telegram Channel', config.social.telegramChannelUrl || 'https://t.me/ijoolleeortodoksii'),
-      Markup.button.url('👥 Community Chat', 'https://t.me/onlineharamay'),
+      Markup.button.url('📢 Official Telegram Channel', social.telegramChannelUrl || 'https://t.me/ijoolleeortodoksii'),
+      Markup.button.url('👥 Community Chat', social.communityUrl || 'https://t.me/onlineharamay'),
     ],
     [
-      Markup.button.url('💻 GitHub Organization', config.social.githubUrl || 'https://github.com/Shelema-bot'),
-      Markup.button.url('📦 Bot Repository', 'https://github.com/Shelema-bot/shelema-smart-bot'),
+      Markup.button.url('💻 GitHub Organization', social.githubUrl || 'https://github.com/Shelema-bot'),
+      Markup.button.url('📦 Bot Repository', social.botRepoUrl || 'https://github.com/Shelema-bot/shelema-smart-bot'),
     ],
     [
-      Markup.button.url('🌐 Portfolio Platform', config.social.portfolioUrl || 'https://shelema-bot.github.io/portfolio/'),
+      Markup.button.url('🌐 Portfolio Platform', social.portfolioUrl || 'https://shelema-bot.github.io/portfolio/'),
       Markup.button.url('🚀 Web Dashboard', 'https://shelema-smart-bot.onrender.com'),
     ],
   ];
 
   const socialRow = [];
-  if (config.social.tiktokUrl) {
-    socialRow.push(Markup.button.url('🎵 TikTok', config.social.tiktokUrl));
+  if (social.tiktokUrl) {
+    socialRow.push(Markup.button.url('🎵 TikTok', social.tiktokUrl));
   }
-  if (config.social.facebookUrl) {
-    socialRow.push(Markup.button.url('📘 Facebook', config.social.facebookUrl));
+  if (social.facebookUrl) {
+    socialRow.push(Markup.button.url('📘 Facebook', social.facebookUrl));
   }
-  if (config.social.linkedinUrl) {
-    socialRow.push(Markup.button.url('💼 LinkedIn', config.social.linkedinUrl));
+  if (social.linkedinUrl) {
+    socialRow.push(Markup.button.url('💼 LinkedIn', social.linkedinUrl));
   }
-  if (config.social.youtubeUrl) {
-    socialRow.push(Markup.button.url('▶️ YouTube', config.social.youtubeUrl));
+  if (social.youtubeUrl) {
+    socialRow.push(Markup.button.url('▶️ YouTube', social.youtubeUrl));
   }
   if (socialRow.length > 0) {
     buttons.push(socialRow);

@@ -620,6 +620,21 @@ test('FootballAlertService background poller lifecycle, state change detection &
 });
 
 test('GET /api/football/poller/status and POST /api/football/poller/trigger endpoints respond with status', async () => {
+  const User = require('../src/models/User');
+  const { generateToken } = require('../src/utils/telegramAuth');
+  const adminUser = await User.findOneAndUpdate(
+    { telegramId: 'football_poller_admin_99' },
+    {
+      telegramId: 'football_poller_admin_99',
+      username: 'poller_admin',
+      firstName: 'Poller',
+      role: 'admin',
+      isAdmin: true,
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const adminToken = generateToken(adminUser);
+
   const server = app.listen(0);
   const { port } = server.address();
 
@@ -632,10 +647,21 @@ test('GET /api/football/poller/status and POST /api/football/poller/trigger endp
     assert.ok(typeof bodyStatus.data.active === 'boolean');
     assert.ok(typeof bodyStatus.data.isPolling === 'boolean');
 
-    // 2. Trigger endpoint
-    const resTrigger = await fetch(`http://localhost:${port}/api/football/poller/trigger`, {
+    // 2. Unauthenticated trigger is rejected (401)
+    const resUnauth = await fetch(`http://localhost:${port}/api/football/poller/trigger`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ simulate: false }),
+    });
+    assert.strictEqual(resUnauth.status, 401);
+
+    // 3. Authenticated Admin trigger succeeds (200)
+    const resTrigger = await fetch(`http://localhost:${port}/api/football/poller/trigger`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
       body: JSON.stringify({ simulate: false }),
     });
     assert.strictEqual(resTrigger.status, 200);
@@ -644,6 +670,7 @@ test('GET /api/football/poller/status and POST /api/football/poller/trigger endp
     assert.ok(bodyTrigger.data);
   } finally {
     server.close();
+    await User.deleteMany({ telegramId: 'football_poller_admin_99' });
   }
 });
 

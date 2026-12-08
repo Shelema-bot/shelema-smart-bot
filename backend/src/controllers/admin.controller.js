@@ -1,4 +1,5 @@
 const path = require('path');
+const config = require('../config/env');
 const User = require('../models/User');
 const Form = require('../models/Form');
 const FormSubmission = require('../models/FormSubmission');
@@ -6,6 +7,8 @@ const LearningResource = require('../models/education/LearningResource');
 const Course = require('../models/education/Course');
 const University = require('../models/education/University');
 const Conversation = require('../models/messaging/Conversation');
+const SystemSetting = require('../models/SystemSetting');
+const aiTutorService = require('../services/aiTutor.service');
 
 /**
  * Get comprehensive administrator system statistics
@@ -268,10 +271,229 @@ const toggleUserStatus = async (req, res, next) => {
   }
 };
 
+/**
+ * Create a new user from Admin Dashboard
+ * POST /api/admin/users
+ */
+const createUserByAdmin = async (req, res, next) => {
+  try {
+    const {
+      email,
+      password,
+      firstName,
+      lastName,
+      username,
+      telegramId,
+      role = 'user',
+      language = 'en',
+    } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Email and password (min 4 characters) are required.',
+      });
+    }
+    if (String(password).length < 4) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Password must be at least 4 characters long.',
+      });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const existingEmail = await User.findOne({ email: cleanEmail });
+    if (existingEmail) {
+      return res.status(409).json({
+        status: 'error',
+        message: `A user with email "${cleanEmail}" already exists.`,
+      });
+    }
+
+    const validRole = ['user', 'moderator', 'admin'].includes(role) ? role : 'user';
+    const validLang = ['en', 'om', 'am'].includes(language) ? language : 'en';
+    const assignedTelegramId = telegramId?.trim() || `web_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+    const user = new User({
+      telegramId: assignedTelegramId,
+      email: cleanEmail,
+      firstName: (firstName || cleanEmail.split('@')[0]).trim(),
+      lastName: (lastName || '').trim(),
+      username: (username || cleanEmail.split('@')[0]).trim(),
+      role: validRole,
+      isAdmin: validRole === 'admin',
+      language: validLang,
+    });
+    user.setPassword(password);
+    await user.save();
+
+    res.status(201).json({
+      status: 'ok',
+      message: `User "${user.fullName}" registered successfully.`,
+      user: {
+        _id: user._id,
+        telegramId: user.telegramId,
+        email: user.email,
+        username: user.username,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        fullName: user.fullName,
+        role: user.role,
+        isAdmin: user.isAdmin,
+        language: user.language,
+        isBlocked: user.isBlocked,
+        lastActiveAt: user.lastActiveAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get global system settings & safe runtime status
+ * GET /api/admin/settings
+ */
+const getSystemSettings = async (req, res, next) => {
+  try {
+    const settings = await SystemSetting.getGlobalSettings();
+    res.status(200).json({
+      status: 'ok',
+      settings,
+      runtime: {
+        environment: config.env,
+        botTokenConfigured: Boolean(config.telegram.botToken),
+        webhookUrl: config.telegram.webhookUrl || '',
+        connectionMode: config.telegram.webhookUrl ? 'webhook' : 'polling',
+        geminiConfigured: Boolean(config.ai.geminiApiKey),
+        geminiModel: aiTutorService.modelName || config.ai.geminiModel,
+        openaiConfigured: Boolean(config.ai.openaiApiKey),
+        openaiModel: config.ai.openaiModel,
+        footballApiConfigured: Boolean(config.football.apiKey),
+        footballProvider: config.football.provider,
+        footballSeason: config.football.season,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update global system settings
+ * PUT /api/admin/settings
+ */
+const updateSystemSettings = async (req, res, next) => {
+  try {
+    const settings = await SystemSetting.getGlobalSettings();
+    const {
+      defaultLanguage,
+      aiProvider,
+      footballTimezone,
+      footballCacheTtlSeconds,
+      footballPollerEnabled,
+      maintenanceMode,
+      socialLinks,
+    } = req.body;
+
+    if (defaultLanguage && ['en', 'om', 'am'].includes(defaultLanguage)) {
+      settings.defaultLanguage = defaultLanguage;
+    }
+    if (aiProvider && ['gemini', 'openai'].includes(aiProvider)) {
+      settings.aiProvider = aiProvider;
+    }
+    if (typeof footballTimezone === 'string' && footballTimezone.trim()) {
+      settings.footballTimezone = footballTimezone.trim();
+    }
+    if (footballCacheTtlSeconds !== undefined) {
+      const ttl = parseInt(footballCacheTtlSeconds, 10);
+      if (!Number.isNaN(ttl) && ttl >= 30 && ttl <= 86400) {
+        settings.footballCacheTtlSeconds = ttl;
+      }
+    }
+    if (typeof footballPollerEnabled === 'boolean') {
+      settings.footballPollerEnabled = footballPollerEnabled;
+    }
+    if (typeof maintenanceMode === 'boolean') {
+      settings.maintenanceMode = maintenanceMode;
+    }
+    if (socialLinks && typeof socialLinks === 'object') {
+      const allowedKeys = [
+        'portfolioUrl',
+        'githubUrl',
+        'botRepoUrl',
+        'telegramChannelUrl',
+        'communityUrl',
+        'csExitExamUrl',
+        'tiktokUrl',
+        'facebookUrl',
+        'linkedinUrl',
+        'youtubeUrl',
+      ];
+      allowedKeys.forEach((key) => {
+        if (typeof socialLinks[key] === 'string') {
+          settings.socialLinks[key] = socialLinks[key].trim();
+        }
+      });
+    }
+
+    if (req.user) {
+      settings.updatedBy = req.user._id;
+    }
+    await settings.save();
+
+    res.status(200).json({
+      status: 'ok',
+      message: 'System settings saved successfully.',
+      settings,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * AI Content & Announcement Drafter for Admins
+ * POST /api/admin/ai/draft
+ */
+const draftAiContent = async (req, res, next) => {
+  try {
+    const { prompt, tone = 'professional', contentType = 'announcement', language = 'en' } = req.body;
+    if (!prompt || !prompt.trim()) {
+      return res.status(400).json({ status: 'error', message: 'Prompt is required.' });
+    }
+
+    const langLabel = language === 'om' ? 'Afaan Oromo' : language === 'am' ? 'Amharic' : 'English';
+    const fullQuery = [
+      `Draft a ${tone} Telegram ${contentType} in ${langLabel}.`,
+      `Format it cleanly with Telegram Markdown (*bold*, _italic_, bullet points) and relevant emojis.`,
+      `Topic / Instructions: ${prompt.trim()}`,
+    ].join('\n');
+
+    const result = await aiTutorService.askTutor({
+      query: fullQuery,
+      language,
+    });
+
+    res.status(200).json({
+      status: 'ok',
+      draft: result.answer,
+      modelUsed: result.modelUsed || aiTutorService.modelName,
+      language,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAdminStats,
   uploadDocumentResource,
   promoteUser,
   changeUserRole,
   toggleUserStatus,
+  createUserByAdmin,
+  getSystemSettings,
+  updateSystemSettings,
+  draftAiContent,
 };
