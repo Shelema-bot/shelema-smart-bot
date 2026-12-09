@@ -202,9 +202,8 @@ const AiAssistantHub = ({ health, onSendToChannel }) => {
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500"
                 >
                   <option value="announcement">📢 Channel Announcement</option>
-                  <option value="study_tip">🎓 CS Study Tip</option>
+                  <option value="study_tip">🎓 Education Study Tip</option>
                   <option value="event_invite">📅 Event / Exam Reminder</option>
-                  <option value="football_update">⚽ Matchday Preview</option>
                 </select>
               </div>
             ) : (

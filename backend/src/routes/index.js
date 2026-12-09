@@ -6,7 +6,6 @@ const messagingRoutes = require('./messaging.routes');
 const formRoutes = require('./form.routes');
 const adminRoutes = require('./admin.routes');
 const resultRoutes = require('./result.routes');
-const footballRoutes = require('./football.routes');
 const channelRoutes = require('./channel.routes');
 
 const router = express.Router();
@@ -31,9 +30,6 @@ router.use('/admin', adminRoutes);
 
 // Mount Student Academic Results at /api/results
 router.use('/results', resultRoutes);
-
-// Mount Football Center at /api/football
-router.use('/football', footballRoutes);
 
 // Mount Channel Management & Broadcasting at /api/channels
 router.use('/channels', channelRoutes);

@@ -8,6 +8,27 @@ const Project = require('../../models/education/Project');
 const StudentProgress = require('../../models/education/StudentProgress');
 const aiTutorService = require('../../services/aiTutor.service');
 
+const LEVEL_LABELS = {
+  grade_9_10: '🏫 Grade 9-10 (Secondary)',
+  remedial: '📘 Remedial Program',
+  freshman: '🎓 Freshman Program',
+  university: '🏛️ University CS (Years 1-4)',
+};
+
+const formatYearLabel = (level, year, semester) => {
+  if (!year && !level) return '';
+  if (level === 'grade_9_10' || year === 9 || year === 10) {
+    return `Grade ${year || '9-10'}${semester ? `, Semester ${semester}` : ''}`;
+  }
+  if (level === 'remedial') {
+    return `Remedial${semester ? `, Semester ${semester}` : ''}`;
+  }
+  if (level === 'freshman') {
+    return `Freshman${semester ? `, Semester ${semester}` : ''}`;
+  }
+  return `Year ${year}${semester ? `, Semester ${semester}` : ''}`;
+};
+
 /**
  * Main /education command
  */
@@ -16,46 +37,53 @@ const educationHandler = async (ctx) => {
   const user = ctx.user;
 
   let selectionInfo = '';
+  if (user && user.educationLevel) {
+    selectionInfo += `\n🎯 *Class / Track:* ${LEVEL_LABELS[user.educationLevel] || user.educationLevel}`;
+  }
   if (user && user.selectedUniversity) {
     const uni = await University.findById(user.selectedUniversity).lean();
     if (uni) {
-      selectionInfo += `\n🏛️ *University:* ${uni.name} (${uni.shortCode})`;
+      selectionInfo += `\n🏛️ *Institution:* ${uni.name} (${uni.shortCode})`;
     }
   }
-  if (user && user.academicYear) {
-    selectionInfo += `\n📅 *Academic Year:* Year ${user.academicYear}${user.semester ? `, Semester ${user.semester}` : ''}`;
+  if (user && (user.academicYear || user.educationLevel === 'remedial' || user.educationLevel === 'freshman')) {
+    const yrText = formatYearLabel(user.educationLevel, user.academicYear, user.semester);
+    if (yrText) {
+      selectionInfo += `\n📅 *Level / Term:* ${yrText}`;
+    }
   }
   if (user && user.selectedCourse) {
     const course = await Course.findById(user.selectedCourse).lean();
     if (course) {
-      selectionInfo += `\n📚 *Active Course:* ${course.title} (\`${course.courseCode}\`)`;
+      selectionInfo += `\n📚 *Active Subject:* ${course.title} (\`${course.courseCode}\`)`;
     }
   }
 
   const message = [
-    t ? t('educationWelcome') : '🎓 *Ethiopian University Computer Science Education Center*',
+    t ? t('educationWelcome') : '🎓 *Ethiopian Education Center (Grade 9-10, Remedial, Freshman & CS)*',
     selectionInfo,
     '\nChoose a section below to navigate:',
   ].join('\n');
 
   const keyboardButtons = [
     [
+      Markup.button.callback('🎯 Select Class / Level', 'edu_levels'),
       Markup.button.callback('🏛️ Select University', 'edu_unis'),
-      Markup.button.callback('📅 Year & Semester', 'edu_year_prompt'),
     ],
     [
-      Markup.button.callback('📚 CS Courses', 'edu_courses'),
+      Markup.button.callback('📅 Grade / Year & Sem', 'edu_year_prompt'),
+      Markup.button.callback('📚 Subjects & Courses', 'edu_courses'),
+    ],
+    [
       Markup.button.callback('📖 Learning Documents', 'edu_materials'),
-    ],
-    [
       Markup.button.callback('📝 Exam Practice & Quizzes', 'edu_practice'),
+    ],
+    [
       Markup.button.callback('💻 Worked Projects', 'edu_projects'),
-    ],
-    [
       Markup.button.callback('🤖 Ask AI Tutor', 'edu_tutor_info'),
-      Markup.button.callback('📊 My Quiz Progress', 'edu_progress'),
     ],
     [
+      Markup.button.callback('📊 My Quiz Progress', 'edu_progress'),
       Markup.button.callback('📊 Check Exam Result', 'menu_result'),
     ],
   ];
@@ -113,14 +141,80 @@ const universitiesHandler = async (ctx) => {
 };
 
 /**
- * Step 2 of Cascading Flow: Select Academic Year (1, 2, 3, 4)
+ * Select Education Class / Level (Grade 9-10, Remedial, Freshman, University)
  */
-const yearPromptHandler = async (ctx, uniName = '') => {
-  const text = `📅 *Select Your Academic Year*${uniName ? ` for ${uniName}` : ''}:\n\nEthiopian university undergraduate Computer Science programs are organized in 4 academic years.`;
+const levelsHandler = async (ctx) => {
+  const text = [
+    '🎯 *Select Your Education Class / Level*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━━',
+    'Choose your academic track to browse tailored subjects, notes, quizzes, and AI tutoring:',
+  ].join('\n');
 
   const keyboard = Markup.inlineKeyboard([
     [
-      Markup.button.callback('1️⃣ Year 1 (Freshman)', 'edu_set_year_1'),
+      Markup.button.callback('🏫 Grade 9-10 (High School)', 'edu_set_level_grade_9_10'),
+    ],
+    [
+      Markup.button.callback('📘 Remedial Program', 'edu_set_level_remedial'),
+      Markup.button.callback('🎓 Freshman Program', 'edu_set_level_freshman'),
+    ],
+    [
+      Markup.button.callback('🏛️ University CS (Years 1-4)', 'edu_set_level_university'),
+    ],
+    [Markup.button.callback('⬅️ Education Menu', 'edu_menu')],
+  ]);
+
+  if (ctx.callbackQuery) {
+    try {
+      return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+    } catch (e) {}
+  }
+  await ctx.replyWithMarkdown(text, keyboard);
+};
+
+/**
+ * Step 2 of Cascading Flow: Select Grade / Academic Year
+ */
+const yearPromptHandler = async (ctx, uniName = '') => {
+  const level = ctx.user?.educationLevel;
+
+  if (level === 'grade_9_10') {
+    const text = '🏫 *Select Your Grade Level (Secondary School)*:\n\nChoose Grade 9 or Grade 10 to view subjects, study notes, and quizzes:';
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback('9️⃣ Grade 9', 'edu_set_year_9'),
+        Markup.button.callback('🔟 Grade 10', 'edu_set_year_10'),
+      ],
+      [
+        Markup.button.callback('🎯 Change Class / Level', 'edu_levels'),
+        Markup.button.callback('⬅️ Menu', 'edu_menu'),
+      ],
+    ]);
+    if (ctx.callbackQuery) {
+      try {
+        return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard });
+      } catch (e) {}
+    }
+    return ctx.replyWithMarkdown(text, keyboard);
+  }
+
+  if (level === 'remedial' || level === 'freshman') {
+    return semesterPromptHandler(ctx, 1);
+  }
+
+  const text = `📅 *Select Your Grade / Academic Year*${uniName ? ` for ${uniName}` : ''}:\n\nSelect Grade 9-10, Remedial, Freshman, or University Year 1-4:`;
+
+  const keyboard = Markup.inlineKeyboard([
+    [
+      Markup.button.callback('9️⃣ Grade 9', 'edu_set_year_9'),
+      Markup.button.callback('🔟 Grade 10', 'edu_set_year_10'),
+    ],
+    [
+      Markup.button.callback('📘 Remedial', 'edu_set_level_remedial'),
+      Markup.button.callback('🎓 Freshman', 'edu_set_level_freshman'),
+    ],
+    [
+      Markup.button.callback('1️⃣ Year 1 (CS)', 'edu_set_year_1'),
       Markup.button.callback('2️⃣ Year 2 (Sophomore)', 'edu_set_year_2'),
     ],
     [
@@ -145,7 +239,17 @@ const yearPromptHandler = async (ctx, uniName = '') => {
  * Step 3 of Cascading Flow: Select Semester (1 or 2)
  */
 const semesterPromptHandler = async (ctx, year = 1) => {
-  const text = `🗓️ *Select Semester for Year ${year}*:\n\nPlease select the academic semester you are currently enrolled in:`;
+  const level = ctx.user?.educationLevel;
+  const label =
+    level === 'grade_9_10' || year === 9 || year === 10
+      ? `Grade ${year}`
+      : level === 'remedial'
+      ? 'Remedial Program'
+      : level === 'freshman'
+      ? 'Freshman Program'
+      : `Year ${year}`;
+
+  const text = `🗓️ *Select Semester for ${label}*:\n\nPlease select the semester you want to browse:`;
 
   const keyboard = Markup.inlineKeyboard([
     [
@@ -153,9 +257,10 @@ const semesterPromptHandler = async (ctx, year = 1) => {
       Markup.button.callback('2️⃣ Semester 2', 'edu_set_sem_2'),
     ],
     [
-      Markup.button.callback('📅 Change Year', 'edu_year_prompt'),
-      Markup.button.callback('⬅️ Menu', 'edu_menu'),
+      Markup.button.callback('🎯 Change Class / Level', 'edu_levels'),
+      Markup.button.callback('📅 Change Grade / Year', 'edu_year_prompt'),
     ],
+    [Markup.button.callback('⬅️ Menu', 'edu_menu')],
   ]);
 
   if (ctx.callbackQuery) {
@@ -167,13 +272,18 @@ const semesterPromptHandler = async (ctx, year = 1) => {
 };
 
 /**
- * /courses command: Step 4 of Cascading Flow (Shows courses for selected Year & Semester)
+ * /courses command: Step 4 of Cascading Flow (Shows courses for selected Class/Year & Semester)
  */
 const coursesHandler = async (ctx) => {
   const filter = {};
   let uniObj = null;
+  const level = ctx.user?.educationLevel;
 
-  if (ctx.user && ctx.user.selectedUniversity) {
+  if (level) {
+    filter.educationLevel = level;
+  }
+
+  if (ctx.user && ctx.user.selectedUniversity && (!level || level === 'university')) {
     filter.university = ctx.user.selectedUniversity;
     uniObj = await University.findById(ctx.user.selectedUniversity).lean();
   }
@@ -186,15 +296,25 @@ const coursesHandler = async (ctx) => {
     filter.semester = ctx.user.semester;
   }
 
-  const courses = await Course.find(filter)
+  let courses = await Course.find(filter)
     .sort({ academicYear: 1, semester: 1, courseCode: 1 })
     .lean();
 
+  // If no courses matched with semester filter on national tracks, relax semester filter
+  if (courses.length === 0 && filter.semester && level && level !== 'university') {
+    const relaxed = { ...filter };
+    delete relaxed.semester;
+    courses = await Course.find(relaxed)
+      .sort({ academicYear: 1, semester: 1, courseCode: 1 })
+      .lean();
+  }
+
   if (courses.length === 0) {
-    const text = 'ℹ️ No courses found matching your current selection.\nPlease set your University and Academic Year first:';
+    const text = 'ℹ️ No subjects found matching your current selection.\nPlease choose your Class / Level or Grade / Year first:';
     const keyboard = Markup.inlineKeyboard([
+      [Markup.button.callback('🎯 Select Class / Level', 'edu_levels')],
       [Markup.button.callback('🏛️ Select University', 'edu_unis')],
-      [Markup.button.callback('📅 Select Year & Semester', 'edu_year_prompt')],
+      [Markup.button.callback('📅 Select Grade / Year', 'edu_year_prompt')],
       [Markup.button.callback('⬅️ Education Menu', 'edu_menu')],
     ]);
     if (ctx.callbackQuery) {
@@ -205,25 +325,38 @@ const coursesHandler = async (ctx) => {
     return ctx.reply(text, keyboard);
   }
 
-  const yearSemLabel = ctx.user?.academicYear
-    ? `Year ${ctx.user.academicYear}${ctx.user.semester ? `, Semester ${ctx.user.semester}` : ''}`
-    : 'All Years';
-  const uniLabel = uniObj ? `${uniObj.name} (${uniObj.shortCode})` : 'Harmonized CS Curriculum';
+  const yearSemLabel = formatYearLabel(level, ctx.user?.academicYear, ctx.user?.semester) || 'All Levels';
+  const uniLabel =
+    level && level !== 'university'
+      ? LEVEL_LABELS[level]
+      : uniObj
+      ? `${uniObj.name} (${uniObj.shortCode})`
+      : 'Harmonized Curriculum';
 
-  const buttons = courses.map((c) => [
-    Markup.button.callback(
-      `📚 [Y${c.academicYear}S${c.semester}] ${c.courseCode} - ${c.title.slice(0, 26)}`,
-      `edu_set_course_${c._id}`
-    ),
-  ]);
+  const buttons = courses.map((c) => {
+    const tag =
+      c.educationLevel === 'grade_9_10'
+        ? `G${c.academicYear}S${c.semester}`
+        : c.educationLevel === 'remedial'
+        ? `REM-S${c.semester}`
+        : c.educationLevel === 'freshman'
+        ? `FRSH-S${c.semester}`
+        : `Y${c.academicYear}S${c.semester}`;
+    return [
+      Markup.button.callback(
+        `📚 [${tag}] ${c.courseCode} - ${c.title.slice(0, 24)}`,
+        `edu_set_course_${c._id}`
+      ),
+    ];
+  });
 
   buttons.push([
-    Markup.button.callback('📅 Change Year/Sem', 'edu_year_prompt'),
-    Markup.button.callback('🏛️ Change University', 'edu_unis'),
+    Markup.button.callback('🎯 Class / Level', 'edu_levels'),
+    Markup.button.callback('📅 Grade / Year', 'edu_year_prompt'),
   ]);
   buttons.push([Markup.button.callback('⬅️ Education Menu', 'edu_menu')]);
 
-  const text = `📚 *Computer Science Courses*\n🏛️ *University:* ${uniLabel}\n📅 *Catalog:* ${yearSemLabel}\n\nSelect a course to access its learning documents, quizzes, and AI tutor:`;
+  const text = `📚 *Courses & Subjects*\n🏷️ *Track:* ${uniLabel}\n📅 *Catalog:* ${yearSemLabel}\n\nSelect a subject to access its learning documents, quizzes, and AI tutor:`;
 
   if (ctx.callbackQuery) {
     try {
@@ -246,6 +379,9 @@ const materialsHandler = async (ctx, format = 'all') => {
     if (crs) {
       headerNote = `📖 *Course Documents for ${crs.title} (\`${crs.courseCode}\`)*\n\n`;
     }
+  } else if (ctx.user && ctx.user.educationLevel && ctx.user.educationLevel !== 'university') {
+    filter.educationLevel = ctx.user.educationLevel;
+    headerNote = `📖 *Verified Materials for ${LEVEL_LABELS[ctx.user.educationLevel]}*\n\n`;
   } else if (ctx.user && ctx.user.selectedUniversity) {
     filter.university = ctx.user.selectedUniversity;
     const uni = await University.findById(ctx.user.selectedUniversity).lean();
@@ -255,7 +391,7 @@ const materialsHandler = async (ctx, format = 'all') => {
   }
 
   if (!headerNote) {
-    headerNote = '📖 *Verified Ethiopian Universities Learning Documents*\n\n';
+    headerNote = '📖 *Verified Ethiopian Education Learning Documents*\n\n';
   }
 
   // Format filtering (ppt/pptx, doc/docx, pdf, video/youtube, exam)
@@ -352,13 +488,25 @@ const practiceHandler = async (ctx) => {
     filter.course = ctx.user.selectedCourse;
     const c = await Course.findById(ctx.user.selectedCourse).lean();
     if (c) courseTitle = `${c.title} (${c.courseCode})`;
+  } else if (ctx.user && ctx.user.educationLevel && ctx.user.educationLevel !== 'university') {
+    filter.educationLevel = ctx.user.educationLevel;
+    courseTitle = LEVEL_LABELS[ctx.user.educationLevel] || '';
   }
 
-  const assessments = await Assessment.find(filter)
+  let assessments = await Assessment.find(filter)
     .populate('course', 'title courseCode')
     .sort({ createdAt: -1 })
-    .limit(8)
+    .limit(10)
     .lean();
+
+  // If selected course has no assessments, fallback to assessments in the active track
+  if (assessments.length === 0 && filter.course && ctx.user?.educationLevel) {
+    assessments = await Assessment.find({ educationLevel: ctx.user.educationLevel })
+      .populate('course', 'title courseCode')
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+  }
 
   if (assessments.length === 0) {
     const text = `📝 No practice assessments found for ${courseTitle || 'this selection'}.\nTip: You can use \`/tutor generate quiz\` or select a course with active quizzes.`;
@@ -937,6 +1085,11 @@ const educationCallbackHandler = async (ctx) => {
     return checkResultPromptHandler(ctx);
   }
 
+  if (data === 'edu_levels') {
+    await ctx.answerCbQuery();
+    return levelsHandler(ctx);
+  }
+
   if (data === 'edu_unis') {
     await ctx.answerCbQuery();
     return universitiesHandler(ctx);
@@ -981,12 +1134,41 @@ const educationCallbackHandler = async (ctx) => {
     );
   }
 
+  // Select Class / Education Level
+  if (data.startsWith('edu_set_level_')) {
+    const level = data.replace('edu_set_level_', '');
+    if (['grade_9_10', 'remedial', 'freshman', 'university'].includes(level) && ctx.user) {
+      ctx.user.educationLevel = level;
+      ctx.user.selectedCourse = undefined;
+      if (level === 'remedial' || level === 'freshman') {
+        ctx.user.academicYear = 1;
+      } else if (level === 'grade_9_10' && (!ctx.user.academicYear || ctx.user.academicYear < 9)) {
+        ctx.user.academicYear = 9;
+      } else if (level === 'university' && ctx.user.academicYear > 5) {
+        ctx.user.academicYear = 1;
+      }
+      await ctx.user.save();
+      await ctx.answerCbQuery(LEVEL_LABELS[level] || level);
+      if (level === 'university') {
+        return universitiesHandler(ctx);
+      }
+      if (level === 'grade_9_10') {
+        return yearPromptHandler(ctx);
+      }
+      return semesterPromptHandler(ctx, 1);
+    }
+  }
+
   // Step 1: Set University -> triggers Step 2 Year prompt
   if (data.startsWith('edu_set_uni_')) {
     const uniId = data.replace('edu_set_uni_', '');
     const uni = await University.findById(uniId);
     if (uni && ctx.user) {
       ctx.user.selectedUniversity = uni._id;
+      if (uni.shortCode !== 'MOE') {
+        ctx.user.educationLevel = 'university';
+        if (ctx.user.academicYear > 5) ctx.user.academicYear = 1;
+      }
       await ctx.user.save();
       const uniConfirm = ctx.t ? ctx.t('universitySaved', { name: uni.name }) : `Set to ${uni.shortCode}`;
       await ctx.answerCbQuery(uniConfirm.replace(/[*_`]/g, ''));
@@ -994,13 +1176,18 @@ const educationCallbackHandler = async (ctx) => {
     }
   }
 
-  // Step 2: Set Year -> triggers Step 3 Semester prompt
+  // Step 2: Set Year / Grade -> triggers Step 3 Semester prompt
   if (data.startsWith('edu_set_year_')) {
     const year = parseInt(data.replace('edu_set_year_', ''), 10);
     if (ctx.user) {
       ctx.user.academicYear = year;
+      if (year === 9 || year === 10) {
+        ctx.user.educationLevel = 'grade_9_10';
+      } else if (ctx.user.educationLevel === 'grade_9_10') {
+        ctx.user.educationLevel = 'university';
+      }
       await ctx.user.save();
-      await ctx.answerCbQuery(`Year ${year}`);
+      await ctx.answerCbQuery(year === 9 || year === 10 ? `Grade ${year}` : `Year ${year}`);
       return semesterPromptHandler(ctx, year);
     }
   }
@@ -1026,28 +1213,30 @@ const educationCallbackHandler = async (ctx) => {
       const courseConfirm = ctx.t ? ctx.t('courseSaved', { title: course.title, code: course.courseCode }) : `Selected ${course.courseCode}`;
       await ctx.answerCbQuery(courseConfirm.replace(/[*_`]/g, ''));
 
-      const uniName = course.university?.shortCode || 'University';
+      const uniName = course.university?.shortCode || 'MoE';
+      const yrLabel = formatYearLabel(course.educationLevel, course.academicYear, course.semester);
       const text = [
-        `✅ *Active Course:* *${course.title}* (\`${course.courseCode}\`)`,
-        `🏛️ *University:* ${uniName}`,
-        `📅 Year ${course.academicYear}, Semester ${course.semester} (${course.creditHours} Credits)`,
+        `✅ *Active Subject:* *${course.title}* (\`${course.courseCode}\`)`,
+        `🏛️ *Institution:* ${uniName}`,
+        `📅 ${yrLabel} (${course.creditHours} Credits)`,
         `📝 ${course.description}`,
         `\nWhat would you like to study?`,
       ].join('\n');
 
       const keyboard = Markup.inlineKeyboard([
         [
-          Markup.button.callback('📖 Learning Documents (PDF/PPT/DOC)', 'edu_materials'),
+          Markup.button.callback('📖 Unit Lessons & Whiteboard Notes', `edu_units_${course._id}`),
         ],
         [
-          Markup.button.callback('📝 Exam Practice & Quizzes', 'edu_practice'),
+          Markup.button.callback('📄 Study Documents (PDF)', 'edu_materials'),
+          Markup.button.callback('📝 Practice Quizzes', 'edu_practice'),
+        ],
+        [
           Markup.button.callback('💻 Worked Projects', 'edu_projects'),
-        ],
-        [
           Markup.button.callback('🤖 Ask AI Tutor', 'edu_tutor_info'),
-          Markup.button.callback('📚 Other Courses', 'edu_courses'),
         ],
         [
+          Markup.button.callback('📚 Other Subjects', 'edu_courses'),
           Markup.button.callback('⬅️ Education Menu', 'edu_menu'),
         ],
       ]);
@@ -1058,6 +1247,23 @@ const educationCallbackHandler = async (ctx) => {
         return ctx.replyWithMarkdown(text, keyboard);
       }
     }
+  }
+
+  // Course Units & Low-Data Lessons: edu_units_<courseId>
+  if (data.startsWith('edu_units_')) {
+    const courseId = data.replace('edu_units_', '');
+    await ctx.answerCbQuery();
+    return courseUnitsHandler(ctx, courseId);
+  }
+
+  // Specific Unit Lesson Detail: edu_unit_<courseId>_<idx>
+  if (data.startsWith('edu_unit_')) {
+    const rest = data.replace('edu_unit_', '');
+    const lastSep = rest.lastIndexOf('_');
+    const courseId = rest.slice(0, lastSep);
+    const unitIdx = parseInt(rest.slice(lastSep + 1), 10) || 0;
+    await ctx.answerCbQuery();
+    return unitDetailHandler(ctx, courseId, unitIdx);
   }
 
   // Take Exam: edu_take_exam_<id>
@@ -1107,12 +1313,121 @@ const educationCallbackHandler = async (ctx) => {
   await ctx.answerCbQuery();
 };
 
+/**
+ * List Units / Chapters & Low-Data Lessons for a course
+ */
+const courseUnitsHandler = async (ctx, courseId) => {
+  const course = await Course.findById(courseId).lean();
+  if (!course) {
+    return ctx.reply('Subject not found.');
+  }
+
+  const units = Array.isArray(course.units) ? course.units : [];
+  let text = `📖 *${course.title}* (\`${course.courseCode}\`)\n`;
+  text += `⚡ *Low-Data Lessons & Whiteboard Notes*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+
+  if (units.length === 0) {
+    text += `No structured unit lessons are loaded yet for this course.\n`;
+    if (course.learningObjectives?.length) {
+      text += `\n*Key Learning Objectives:*\n`;
+      course.learningObjectives.forEach((o, i) => {
+        text += `${i + 1}. ${o}\n`;
+      });
+    }
+    const kb = Markup.inlineKeyboard([
+      [Markup.button.callback('📄 Study Documents', 'edu_materials')],
+      [Markup.button.callback('📝 Practice Quizzes', 'edu_practice')],
+      [Markup.button.callback('⬅️ Back to Subject', `edu_set_course_${course._id}`)],
+    ]);
+    if (ctx.callbackQuery) {
+      try { return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...kb }); } catch (e) {}
+    }
+    return ctx.replyWithMarkdown(text, kb);
+  }
+
+  text += `Select a unit below to read concise concepts and step-by-step worked examples:\n`;
+  const buttons = units.map((u, idx) => [
+    Markup.button.callback(
+      `📘 Unit ${u.unitNumber || idx + 1}: ${u.title.slice(0, 32)}`,
+      `edu_unit_${course._id}_${idx}`
+    ),
+  ]);
+  buttons.push([
+    Markup.button.callback('📝 Practice Quizzes', 'edu_practice'),
+    Markup.button.callback('⬅️ Back', `edu_set_course_${course._id}`),
+  ]);
+
+  const keyboard = Markup.inlineKeyboard(buttons);
+  if (ctx.callbackQuery) {
+    try { return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard }); } catch (e) {}
+  }
+  return ctx.replyWithMarkdown(text, keyboard);
+};
+
+/**
+ * Render a single Unit Lesson with Key Concepts and Whiteboard Worked Example
+ */
+const unitDetailHandler = async (ctx, courseId, unitIdx = 0) => {
+  const course = await Course.findById(courseId).lean();
+  if (!course || !Array.isArray(course.units) || !course.units[unitIdx]) {
+    return ctx.reply('Unit lesson not found.');
+  }
+
+  const unit = course.units[unitIdx];
+  const lines = [
+    `📘 *Unit ${unit.unitNumber || unitIdx + 1}: ${unit.title}*`,
+    `📚 *Subject:* ${course.title} (\`${course.courseCode}\`) • ⏱️ ~${unit.estimatedMinutes || 20} mins`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━`,
+  ];
+
+  if (unit.summary) {
+    lines.push(`*Overview:*\n${unit.summary}\n`);
+  }
+  if (Array.isArray(unit.keyConcepts) && unit.keyConcepts.length > 0) {
+    lines.push(`*Key Concepts & Formulas:*`);
+    unit.keyConcepts.forEach((c) => {
+      lines.push(`• ${c}`);
+    });
+    lines.push('');
+  }
+  if (unit.workedExample) {
+    lines.push(`🖍️ *Whiteboard Worked Example:*`);
+    lines.push(`\`\`\`\n${unit.workedExample}\n\`\`\``);
+  }
+
+  const navRow = [];
+  if (unitIdx > 0) {
+    navRow.push(Markup.button.callback('⬅️ Prev Unit', `edu_unit_${course._id}_${unitIdx - 1}`));
+  }
+  if (unitIdx + 1 < course.units.length) {
+    navRow.push(Markup.button.callback('Next Unit ➡️', `edu_unit_${course._id}_${unitIdx + 1}`));
+  }
+
+  const rows = [];
+  if (navRow.length > 0) rows.push(navRow);
+  rows.push([
+    Markup.button.callback('📝 Take Quiz', 'edu_practice'),
+    Markup.button.callback('📚 All Units', `edu_units_${course._id}`),
+  ]);
+  rows.push([Markup.button.callback('⬅️ Education Menu', 'edu_menu')]);
+
+  const keyboard = Markup.inlineKeyboard(rows);
+  const text = lines.join('\n');
+  if (ctx.callbackQuery) {
+    try { return await ctx.editMessageText(text, { parse_mode: 'Markdown', ...keyboard }); } catch (e) {}
+  }
+  return ctx.replyWithMarkdown(text, keyboard);
+};
+
 module.exports = {
   educationHandler,
+  levelsHandler,
   universitiesHandler,
   yearPromptHandler,
   semesterPromptHandler,
   coursesHandler,
+  courseUnitsHandler,
+  unitDetailHandler,
   materialsHandler,
   practiceHandler,
   takeExamHandler,

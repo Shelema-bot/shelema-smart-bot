@@ -9,11 +9,12 @@ const Course = require('../../models/education/Course');
  */
 const getAssessments = async (req, res, next) => {
   try {
-    const { courseId, universityId, assessmentType, difficulty, page = 1, limit = 20 } = req.query;
+    const { courseId, universityId, educationLevel, assessmentType, difficulty, page = 1, limit = 40 } = req.query;
     const filter = {};
 
     if (courseId) filter.course = courseId;
     if (universityId) filter.university = universityId;
+    if (educationLevel) filter.educationLevel = educationLevel;
     if (assessmentType) filter.assessmentType = assessmentType;
     if (difficulty) filter.difficulty = difficulty;
 
@@ -21,7 +22,7 @@ const getAssessments = async (req, res, next) => {
 
     const [assessments, total] = await Promise.all([
       Assessment.find(filter)
-        .populate('course', 'title courseCode academicYear semester')
+        .populate('course', 'title courseCode academicYear semester educationLevel')
         .populate('university', 'name shortCode')
         .populate('createdBy', 'username firstName lastName')
         .sort({ createdAt: -1 })
@@ -274,6 +275,7 @@ const createAssessment = async (req, res, next) => {
       university: course.university,
       program: course.program,
       course: course._id,
+      educationLevel: course.educationLevel || 'university',
       academicYear: course.academicYear,
       semester: course.semester,
       assessmentType,

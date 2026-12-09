@@ -20,33 +20,30 @@ const getAdminMainMenuKeyboard = (dashboardLoginUrl) => {
   return Markup.inlineKeyboard([
     [
       Markup.button.callback('👑 Admin Control Panel', 'admin_panel'),
-      Markup.button.callback('🎓 CS Education Center', 'menu_edu'),
+      Markup.button.callback('🎓 Education Center', 'menu_edu'),
     ],
     [
       Markup.button.callback('📊 Check Result', 'menu_result'),
       Markup.button.callback('🤖 AI Assistant', 'menu_ai'),
     ],
     [
-      Markup.button.callback('⚽ Football Center', 'menu_football'),
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
-    ],
-    [
       Markup.button.callback('💬 Support Inbox', 'admin_support'),
+    ],
+    [
       Markup.button.callback('👥 Manage Users', 'admin_students'),
-    ],
-    [
       Markup.button.url('🚀 Web Dashboard SSO', dashboardLoginUrl),
+    ],
+    [
       Markup.button.callback('⚙️ Settings', 'menu_settings'),
-    ],
-    [
       Markup.button.callback('👤 My Profile', 'menu_profile'),
+    ],
+    [
       Markup.button.callback('🌐 Change Language', 'menu_language'),
-    ],
-    [
       Markup.button.callback('📢 Channels & Repos', 'menu_channels'),
-      Markup.button.callback('📖 Help Guide', 'menu_help'),
     ],
     [
+      Markup.button.callback('📖 Help Guide', 'menu_help'),
       Markup.button.callback('🚪 Logout', 'auth_logout'),
     ],
   ]);
@@ -55,31 +52,30 @@ const getAdminMainMenuKeyboard = (dashboardLoginUrl) => {
 const getStudentMainMenuKeyboard = (studentDashboardUrl) => {
   return Markup.inlineKeyboard([
     [
-      Markup.button.callback('🎓 CS Education Center', 'menu_edu'),
+      Markup.button.callback('🎓 Education Center', 'menu_edu'),
       Markup.button.callback('📊 Check Result', 'menu_result'),
     ],
     [
-      Markup.button.callback('⚽ Football Center', 'menu_football'),
       Markup.button.callback('📋 Dynamic Forms', 'menu_forms'),
-    ],
-    [
       Markup.button.callback('🤖 AI Assistant', 'menu_ai'),
+    ],
+    [
       Markup.button.callback('💬 Direct Support', 'menu_support'),
-    ],
-    [
       Markup.button.callback('👤 My Profile', 'menu_profile'),
+    ],
+    [
       Markup.button.callback('⚙️ Settings', 'menu_settings'),
-    ],
-    [
       Markup.button.url('🚀 Web Dashboard SSO', studentDashboardUrl),
+    ],
+    [
       Markup.button.callback('📞 Contact Admin', 'menu_contact'),
-    ],
-    [
       Markup.button.callback('🌐 Change Language', 'menu_language'),
-      Markup.button.callback('📖 Help Guide', 'menu_help'),
     ],
     [
+      Markup.button.callback('📖 Help Guide', 'menu_help'),
       Markup.button.callback('📢 Channels & Repos', 'menu_channels'),
+    ],
+    [
       Markup.button.callback('🚪 Logout', 'auth_logout'),
     ],
   ]);
@@ -1040,12 +1036,6 @@ const menuActionHandler = async (ctx) => {
     case 'result_cancel': {
       const { resultCancelHandler } = require('./result.handler');
       return resultCancelHandler(ctx);
-    }
-    case 'menu_football':
-    case 'football':
-    case 'fb_menu': {
-      const { footballMenuHandler } = require('./football.handler');
-      return footballMenuHandler(ctx);
     }
     case 'menu_support':
     case 'direct_support':

@@ -29,11 +29,17 @@ const assessmentSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    educationLevel: {
+      type: String,
+      enum: ['grade_9_10', 'remedial', 'freshman', 'university'],
+      default: 'university',
+      index: true,
+    },
     academicYear: {
       type: Number,
       required: true,
       min: 1,
-      max: 5,
+      max: 12,
     },
     semester: {
       type: Number,

@@ -12,17 +12,19 @@ const getCourses = async (req, res, next) => {
     const {
       universityId,
       programId,
+      educationLevel,
       academicYear,
       semester,
       search,
       page = 1,
-      limit = 30,
+      limit = 60,
     } = req.query;
 
     const filter = {};
 
     if (universityId) filter.university = universityId;
     if (programId) filter.program = programId;
+    if (educationLevel) filter.educationLevel = educationLevel;
     if (academicYear) filter.academicYear = parseInt(academicYear, 10);
     if (semester) filter.semester = parseInt(semester, 10);
 
@@ -111,6 +113,7 @@ const createCourse = async (req, res, next) => {
       description,
       creditHours,
       ects,
+      educationLevel = 'university',
       academicYear,
       semester,
       universityId,
@@ -127,17 +130,30 @@ const createCourse = async (req, res, next) => {
       });
     }
 
-    // Resolve or auto-create a Program for this university if not specified
+    const validLevel = ['grade_9_10', 'remedial', 'freshman', 'university'].includes(educationLevel)
+      ? educationLevel
+      : 'university';
+
+    const levelToProgramMeta = {
+      grade_9_10: { name: 'Secondary School (Grade 9-10)', code: 'G9-10', degreeLevel: 'HighSchool', department: 'Secondary Education', durationYears: 2 },
+      remedial: { name: 'University Remedial Program', code: 'REM', degreeLevel: 'Remedial', department: 'Remedial Studies', durationYears: 1 },
+      freshman: { name: 'University Freshman Program', code: 'FRSH', degreeLevel: 'Freshman', department: 'Freshman Common Courses', durationYears: 1 },
+      university: { name: 'Computer Science', code: 'CS', degreeLevel: 'BSc', department: 'Department of Computer Science', durationYears: 4 },
+    };
+
+    // Resolve or auto-create a Program for this university and level if not specified
     let targetProgramId = programId;
     if (!targetProgramId) {
-      let program = await Program.findOne({ university: universityId });
+      const meta = levelToProgramMeta[validLevel];
+      let program = await Program.findOne({ university: universityId, degreeLevel: meta.degreeLevel });
       if (!program) {
         program = await Program.create({
-          name: 'Computer Science',
-          code: 'CS',
-          degreeLevel: 'BSc',
-          department: 'Department of Computer Science',
-          durationYears: 4,
+          name: meta.name,
+          code: meta.code,
+          degreeLevel: meta.degreeLevel,
+          educationLevel: validLevel,
+          department: meta.department,
+          durationYears: meta.durationYears,
           university: universityId,
           curriculumVersion: 'Ethiopian Harmonized Modular Curriculum',
           verificationStatus: 'verified',
@@ -152,6 +168,7 @@ const createCourse = async (req, res, next) => {
       description: description || '',
       creditHours: parseInt(creditHours, 10) || 3,
       ects: parseInt(ects, 10) || 5,
+      educationLevel: validLevel,
       academicYear: parseInt(academicYear, 10),
       semester: parseInt(semester, 10),
       university: universityId,

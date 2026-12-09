@@ -10,7 +10,6 @@ import DirectMessaging from './pages/DirectMessaging';
 import ChannelManagement from './pages/ChannelManagement';
 import DynamicFormBuilder from './pages/DynamicFormBuilder';
 import AiAssistantHub from './pages/AiAssistantHub';
-import FootballCenter from './pages/FootballCenter';
 import SocialMediaHub from './pages/SocialMediaHub';
 import SystemSettings from './pages/SystemSettings';
 import api from './services/api';
@@ -80,8 +79,6 @@ const DashboardContent = () => {
         return <DynamicFormBuilder />;
       case 'ai':
         return <AiAssistantHub health={health} onSendToChannel={handleSendAiToChannel} />;
-      case 'football':
-        return <FootballCenter />;
       case 'social':
         return <SocialMediaHub />;
       case 'settings':

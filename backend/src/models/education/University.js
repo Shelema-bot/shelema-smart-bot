@@ -34,6 +34,12 @@ const universitySchema = new mongoose.Schema(
       type: String,
       default: 'Ethiopia',
     },
+    institutionType: {
+      type: String,
+      enum: ['university', 'secondary_school', 'national_hub'],
+      default: 'university',
+      index: true,
+    },
     verificationStatus: {
       type: String,
       enum: ['pending_review', 'verified', 'rejected', 'archived'],

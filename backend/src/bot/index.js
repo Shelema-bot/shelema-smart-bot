@@ -89,12 +89,6 @@ const {
   resultCancelHandler,
   resultQueryTextHandler,
 } = require('./handlers/result.handler');
-const {
-  footballMenuHandler,
-  leagueLiveMatchesHandler,
-  footballAlertsMenuHandler,
-  footballCallbackHandler,
-} = require('./handlers/football.handler');
 
 let bot = null;
 
@@ -217,7 +211,7 @@ const initBot = async () => {
     bot.command('results', checkResultPromptHandler);
     bot.command('checkresult', checkResultPromptHandler);
 
-    // 7. Ethiopian University CS Education Center Commands
+    // 7. Ethiopian Education Center Commands
     bot.command('education', educationHandler);
     bot.command('universities', universitiesHandler);
     bot.command('courses', coursesHandler);
@@ -228,16 +222,7 @@ const initBot = async () => {
     bot.command('myprogress', progressHandler);
     bot.command('progress', progressHandler);
 
-    // 8. Football Center Commands
-    bot.command('football', footballMenuHandler);
-    bot.command('scores', footballMenuHandler);
-    bot.command('standings', footballMenuHandler);
-    bot.command('fixtures', footballMenuHandler);
-    bot.command('live', (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
-    bot.command('footballalerts', (ctx) => footballAlertsMenuHandler(ctx, false));
-    bot.command('alerts', (ctx) => footballAlertsMenuHandler(ctx, false));
-
-    // 9. Explicit & Inline Keyboard Action Callbacks
+    // 8. Explicit & Inline Keyboard Action Callbacks
     bot.action(['login', 'dashboard_login', 'auth_login', 'menu_login'], loginHandler);
     bot.action(['register', 'auth_register', 'menu_register'], registerHandler);
     bot.action(['logout', 'auth_logout'], logoutHandler);
@@ -249,9 +234,6 @@ const initBot = async () => {
     bot.action('support_cancel', supportCancelHandler);
     bot.action(['result', 'menu_result', 'check_result', 'edu_result'], checkResultPromptHandler);
     bot.action('result_cancel', resultCancelHandler);
-    bot.action(['football', 'menu_football', 'fb_menu'], footballMenuHandler);
-    bot.action(['live', 'fb_live', 'fb_live_all'], (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
-    bot.action(/^fb_/, footballCallbackHandler);
     bot.action(/^form_/, formCallbackHandler);
     bot.action(['admin', 'admin_panel', 'menu_admin'], adminPanelHandler);
     bot.action(/^admin_/, adminActionHandler);
@@ -298,10 +280,6 @@ const initBot = async () => {
     bot.hears(/^(📢\s*)?channels?(\s*(&|and)?\s*repos?)?$/i, channelsHandler);
     bot.hears(/^(💬\s*)?(direct\s*(message|support)|dm|support|message)$/i, supportCommandHandler);
     bot.hears(/^(📊\s*|🎓\s*)?(check\s*)?results?$/i, checkResultPromptHandler);
-    bot.hears(/^(⚽\s*)?football(\s*center)?$/i, footballMenuHandler);
-    bot.hears(/^(🔴\s*)?live(\s*(matches|scores?))?$/i, (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
-    bot.hears(/^(⚽\s*)?(live\s*)?scores?$/i, (ctx) => leagueLiveMatchesHandler(ctx, 'all'));
-    bot.hears(/^(📊\s*)?standings?$/i, footballMenuHandler);
     bot.hears(/^(🎓\s*)?(cs\s*)?education(\s*center)?$/i, educationHandler);
     bot.hears(/^(📋\s*)?(dynamic\s*)?forms?$/i, formsHandler);
     bot.hears(/^(👤\s*)?(my\s*)?profile$/i, profileHandler);

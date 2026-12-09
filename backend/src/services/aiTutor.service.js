@@ -90,8 +90,19 @@ class AiTutorService {
     }
 
     if (course) {
+      const levelLabels = {
+        grade_9_10: 'High School (Grade 9-10)',
+        remedial: 'University Remedial Program',
+        freshman: 'University Freshman Program',
+        university: 'University Degree Program',
+      };
+      const yrLabel =
+        course.educationLevel === 'grade_9_10'
+          ? `Grade ${course.academicYear}`
+          : `Year ${course.academicYear}`;
+      contextBlock += `Education Level: ${levelLabels[course.educationLevel] || 'University'}\n`;
       contextBlock += `Course Title: ${course.title} (${course.courseCode})\n`;
-      contextBlock += `Academic Year: Year ${course.academicYear}, Semester ${course.semester}\n`;
+      contextBlock += `Academic Level: ${yrLabel}, Semester ${course.semester}\n`;
       contextBlock += `Credit Hours: ${course.creditHours} (${course.ects || 5} ECTS)\n`;
       if (course.learningObjectives && course.learningObjectives.length > 0) {
         contextBlock += `Learning Objectives:\n${course.learningObjectives.map((o) => ` - ${o}`).join('\n')}\n`;
@@ -121,24 +132,24 @@ class AiTutorService {
         ? 'Respond fluently in Amharic (አማርኛ). Keep technical programming terms clear and helpful.'
         : 'Respond clearly in English.';
 
-    const systemPrompt = `You are the Shelema Smart Bot AI Computer Science Tutor, designed specifically for Ethiopian university students.
-Your mission is to help students learn Computer Science concepts, algorithms, software design, and exam preparations.
+    const systemPrompt = `You are the Shelema Smart Bot AI Education Tutor, designed specifically for Ethiopian students across Grade 9-10 (Secondary School), University Remedial Program, University Freshman Common Courses, and University Computer Science.
+Your mission is to help students learn core academic subjects, Computer Science concepts, mathematics, sciences, algorithms, software design, and exam preparations.
 
 STRICT INSTRUCTIONS:
 1. ${langInstruction}
 2. GROUNDING & EVIDENCE:
-   - When answering university-specific curriculum or course questions, ONLY use the verified context provided below.
+   - When answering curriculum or course questions, ONLY use the verified context provided below.
    - If verified materials are present, reference them clearly by title.
    - If NO verified institutional materials exist for this specific course or question, you MUST clearly state:
-     "Notice: This is a general Computer Science explanation. Verified university-specific handouts are not yet registered for this topic."
+     "Notice: This is a general educational explanation. Verified curriculum-specific handouts are not yet registered for this topic."
    - NEVER invent course codes, faculty names, exam questions, or citations.
 3. PEDAGOGY:
-   - Explain complex CS concepts in step-by-step, simple language.
-   - When explaining code, explain what each line or block does.
-   - Distinguish theoretical concepts from practical implementation.
+   - Explain complex concepts in step-by-step, simple language tailored to the student's level (Grade 9-10, Remedial, Freshman, or University).
+   - When explaining code or formulas, explain what each step or line does.
+   - Distinguish theoretical concepts from practical examples.
 
 COURSE & INSTITUTIONAL CONTEXT:
-${contextBlock || 'No specific course or university selected. Providing general Computer Science tutoring.'}
+${contextBlock || 'No specific course or university selected. Providing general Ethiopian Education & Computer Science tutoring.'}
 `;
 
     let lastError = null;
@@ -204,7 +215,7 @@ ${contextBlock || 'No specific course or university selected. Providing general 
     const course = courseId ? await Course.findById(courseId).lean() : null;
     const courseTitle = course ? `${course.title} (${course.courseCode})` : topic || 'Computer Science';
 
-    const prompt = `Generate ${numberOfQuestions} multiple-choice practice questions for an Ethiopian Computer Science student studying: "${courseTitle}".
+    const prompt = `Generate ${numberOfQuestions} multiple-choice practice questions for an Ethiopian student studying: "${courseTitle}".
 Topic: ${topic || 'Core Curriculum Concepts'}.
 Language: ${language === 'om' ? 'Afaan Oromo' : language === 'am' ? 'Amharic' : 'English'}
 

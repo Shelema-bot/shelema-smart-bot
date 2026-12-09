@@ -581,7 +581,6 @@ const ChannelManagement = ({ initialDraft = '' }) => {
                 <option value="official">Official</option>
                 <option value="education">Education</option>
                 <option value="community">Community</option>
-                <option value="football">Football</option>
                 <option value="other">Other</option>
               </select>
             </div>

@@ -18,17 +18,9 @@ const systemSettingSchema = new mongoose.Schema(
       enum: ['gemini', 'openai'],
       default: config.ai.defaultProvider || 'gemini',
     },
-    footballTimezone: {
+    displayTimezone: {
       type: String,
-      default: config.football.timezone || 'America/New_York',
-    },
-    footballCacheTtlSeconds: {
-      type: Number,
-      default: config.football.cacheTtlSeconds || 300,
-    },
-    footballPollerEnabled: {
-      type: Boolean,
-      default: config.football.pollerEnabled !== false,
+      default: config.displayTimezone || 'America/New_York',
     },
     maintenanceMode: {
       type: Boolean,

@@ -6,7 +6,7 @@ An enterprise-grade, AI-powered, multilingual Telegram bot and React administrat
 
 ## 🌟 Overview
 
-**Shelema Smart Bot** unifies Telegram subscriber engagement, Ethiopian university Computer Science education, live 2026/27 football match tracking, dynamic survey collection, channel broadcasting, and AI tutoring in one cohesive full-stack platform.
+**Shelema Smart Bot** unifies Telegram subscriber engagement, Ethiopian education (Grade 9-10, Remedial, Freshman & University Computer Science), dynamic survey collection, channel broadcasting, and AI tutoring in one cohesive full-stack platform.
 
 ### Supported Languages
 1. **Afaan Oromo** (`om`) — 🌳
@@ -38,20 +38,16 @@ An enterprise-grade, AI-powered, multilingual Telegram bot and React administrat
 ### 5. AI Assistant Studio & Grounded CS Tutor (`Mod 5`)
 - Powered by **Google Gemini 3.5 Flash** (with resilient model fallback chain).
 - **Grounded Tutoring:** Answers Computer Science questions using verified university course outlines and lecture notes stored in MongoDB Atlas with strict provenance labeling.
-- **Multilingual Content Drafter:** Drafts announcements, study tips, and matchday updates in English, Afaan Oromo, and Amharic with one-click handoff to the Channel Broadcast Composer.
+- **Multilingual Content Drafter:** Drafts announcements, study tips, and exam reminders in English, Afaan Oromo, and Amharic with one-click handoff to the Channel Broadcast Composer.
 
-### 6. Football Center — 2026/27 Season (`Mod 6`)
-- Live scores, standings, fixtures, and top goalscorers for **English Premier League (EPL)**, **UEFA Champions League (UCL)**, and **Ethiopian Premier League**.
-- Automated background match alert poller (`node-cron`) with L1 memory + MongoDB TTL caching (`FootballCache`) and USA Eastern Time (`America/New_York`) formatting.
-
-### 7. Ethiopian University CS Education Center (`CS Education Hub`)
-- **University Flow:** University → Program → Academic Year → Semester → Course → Learning Resources (`AAU`, `AASTU`, `ASTU`, `HU`, `UoG`, `AMBO`, `WRU`).
+### 6. Ethiopian Education Center (`Education Hub`)
+- **Multi-Level Tracks:** Covers **Grade 9-10 (Secondary)**, **Remedial Program**, **Freshman Program**, and **University Computer Science (Years 1-4)** across verified Ethiopian universities (`AAU`, `AASTU`, `ASTU`, `HU`, `UoG`, `AMBO`, `WRU`) and `MoE`.
 - **Resource & Media Management:** Supports PDF, DOC/DOCX, PPT/PPTX, TXT, and Video Tutorials via both the Web Dashboard and Telegram Admin Hub (`/csadmin`, `/addcourse`, `/addvideo`, `/uploaddoc`, `/addexam`, or direct file/video upload).
 - **Exam & Practice Center:** Protected answer keys stripped prior to submission; instant grading, explanations, and student progress tracking.
 
-### 8. Social Media, Portfolio & System Configuration (`Mod 8` & `Settings`)
+### 7. Social Media, Portfolio & System Configuration (`Mod 8` & `Settings`)
 - Dynamic social & portfolio link management synchronized with Telegram `/channels` and `/social` commands.
-- Persistent global system configuration (`SystemSetting`) for default bot language, AI provider, football cache TTL, maintenance flag, and one-click Telegram webhook synchronization.
+- Persistent global system configuration (`SystemSetting`) for default bot language, AI provider, display timezone, maintenance flag, and one-click Telegram webhook synchronization.
 
 ---
 
@@ -74,8 +70,7 @@ An enterprise-grade, AI-powered, multilingual Telegram bot and React administrat
 | **Channels** | `GET/POST /api/channels`, `PUT/DELETE /api/channels/:id`, `GET /api/channels/broadcasts`, `POST /api/channels/broadcast`, `POST /api/channels/broadcasts/:id/send` |
 | **Dynamic Forms** | `GET/POST /api/forms`, `PUT/PATCH/DELETE /api/forms/:id`, `POST /api/forms/:id/submit`, `GET /api/forms/:id/submissions`, `GET /api/forms/:id/export-csv` |
 | **AI & Settings** | `POST /api/admin/ai/draft`, `GET/PUT /api/admin/settings`, `GET /api/admin/stats` |
-| **Football** | `GET /api/football/leagues`, `GET /api/football/live`, `GET /api/football/standings/:league`, `GET /api/football/matches/:league`, `GET /api/football/topscorers/:league`, `GET /api/football/poller/status`, `POST /api/football/poller/trigger` |
-| **CS Education** | `GET/POST /api/education/universities`, `GET/POST/PUT/DELETE /api/education/courses`, `GET/POST/DELETE /api/education/resources`, `GET/POST/DELETE /api/education/assessments`, `GET /api/education/assessments/:id/take`, `POST /api/education/assessments/:id/submit`, `POST /api/education/tutor/chat` |
+| **Education** | `GET/POST /api/education/universities`, `GET/POST/PUT/DELETE /api/education/courses`, `GET/POST/DELETE /api/education/resources`, `GET/POST/DELETE /api/education/assessments`, `GET /api/education/assessments/:id/take`, `POST /api/education/assessments/:id/submit`, `POST /api/education/tutor/chat` |
 
 ---
 

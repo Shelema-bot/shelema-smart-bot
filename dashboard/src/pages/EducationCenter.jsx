@@ -54,8 +54,20 @@ const EducationCenter = () => {
   const [courses, setCourses] = useState([]);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [loadingCourses, setLoadingCourses] = useState(false);
+  const [curriculumLevel, setCurriculumLevel] = useState(''); // '' | 'grade_9_10' | 'remedial' | 'freshman' | 'university'
   const [curriculumYear, setCurriculumYear] = useState('');
   const [curriculumSem, setCurriculumSem] = useState('');
+  const [lessonModalCourse, setLessonModalCourse] = useState(null);
+  const [activeUnitIdx, setActiveUnitIdx] = useState(0);
+  const [offlineCourses, setOfflineCourses] = useState(() => {
+    try {
+      const raw = localStorage.getItem('shelema_offline_courses');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [showOfflineOnly, setShowOfflineOnly] = useState(false);
 
   // Course Add / Edit Modal
   const [showCourseModal, setShowCourseModal] = useState(null); // 'create' | 'edit' | null
@@ -65,6 +77,7 @@ const EducationCenter = () => {
     courseCode: '',
     creditHours: 3,
     ects: 5,
+    educationLevel: 'university',
     academicYear: 1,
     semester: 1,
     universityId: '',
@@ -82,6 +95,7 @@ const EducationCenter = () => {
   const [resources, setResources] = useState([]);
   const [docFilter, setDocFilter] = useState('');
   const [selectedResUni, setSelectedResUni] = useState('');
+  const [resLevel, setResLevel] = useState('');
   const [resYear, setResYear] = useState('');
   const [resSem, setResSem] = useState('');
   const [selectedResCourse, setSelectedResCourse] = useState('');
@@ -131,6 +145,7 @@ const EducationCenter = () => {
   // Assessments & Exams State
   // -------------------------------------------------------------
   const [assessments, setAssessments] = useState([]);
+  const [assessmentLevel, setAssessmentLevel] = useState('');
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizResult, setQuizResult] = useState(null);
@@ -219,15 +234,25 @@ const EducationCenter = () => {
       .catch((err) => console.error('Failed to load universities', err));
   }, []);
 
-  // Fetch courses when selected university changes
-  const fetchCourses = async () => {
-    if (!selectedUni) return;
+  // Fetch courses when selected university or education level changes
+  const fetchCourses = async (targetUni = selectedUni, targetLevel = curriculumLevel) => {
+    if (!targetUni && !targetLevel) return;
     setLoadingCourses(true);
     try {
-      const res = await api.get(`/education/courses?universityId=${selectedUni._id}`);
+      const params = new URLSearchParams();
+      params.set('limit', '100');
+      if (targetLevel) {
+        params.set('educationLevel', targetLevel);
+        if (targetLevel === 'university' && targetUni) {
+          params.set('universityId', targetUni._id);
+        }
+      } else if (targetUni) {
+        params.set('universityId', targetUni._id);
+      }
+      const res = await api.get(`/education/courses?${params.toString()}`);
       const cList = res.data.courses || [];
       setCourses(cList);
-      if (cList.length > 0 && !selectedCourse) {
+      if (cList.length > 0 && (!selectedCourse || !cList.some((c) => c._id === selectedCourse._id))) {
         setSelectedCourse(cList[0]);
       }
     } catch (err) {
@@ -238,10 +263,10 @@ const EducationCenter = () => {
   };
 
   useEffect(() => {
-    if (selectedUni) {
-      fetchCourses();
+    if (selectedUni || curriculumLevel) {
+      fetchCourses(selectedUni, curriculumLevel);
     }
-  }, [selectedUni]);
+  }, [selectedUni, curriculumLevel]);
 
   // Fetch resources when filters or tab change
   const fetchResources = async () => {
@@ -250,8 +275,11 @@ const EducationCenter = () => {
       url += `&courseId=${selectedResCourse}`;
     } else if (selectedResUni) {
       url += `&universityId=${selectedResUni}`;
-    } else if (selectedCourse) {
+    } else if (!resLevel && selectedCourse) {
       url += `&courseId=${selectedCourse._id}`;
+    }
+    if (resLevel) {
+      url += `&educationLevel=${resLevel}`;
     }
     if (resYear) {
       url += `&academicYear=${resYear}`;
@@ -279,9 +307,12 @@ const EducationCenter = () => {
 
   // Fetch assessments
   const fetchAssessments = async () => {
-    const url = selectedCourse
-      ? `/education/assessments?courseId=${selectedCourse._id}`
-      : '/education/assessments';
+    let url = '/education/assessments?limit=40';
+    if (assessmentLevel === 'selected' && selectedCourse) {
+      url += `&courseId=${selectedCourse._id}`;
+    } else if (assessmentLevel && assessmentLevel !== 'selected') {
+      url += `&educationLevel=${assessmentLevel}`;
+    }
     try {
       const res = await api.get(url);
       setAssessments(res.data.assessments || []);
@@ -310,8 +341,10 @@ const EducationCenter = () => {
   }, [
     activeSubTab,
     selectedCourse,
+    assessmentLevel,
     selectedResUni,
     selectedResCourse,
+    resLevel,
     resYear,
     resSem,
     formatFilter,
@@ -332,6 +365,7 @@ const EducationCenter = () => {
         courseCode: courseToEdit.courseCode,
         creditHours: courseToEdit.creditHours || 3,
         ects: courseToEdit.ects || 5,
+        educationLevel: courseToEdit.educationLevel || 'university',
         academicYear: courseToEdit.academicYear || 1,
         semester: courseToEdit.semester || 1,
         universityId: courseToEdit.university?._id || selectedUni?._id || '',
@@ -341,15 +375,21 @@ const EducationCenter = () => {
         sourceUrl: courseToEdit.sourceUrl || '',
       });
     } else {
+      const defaultLevel = curriculumLevel || 'university';
+      const moeUni = universities.find((u) => u.shortCode === 'MOE');
       setCourseForm({
         id: '',
         title: '',
         courseCode: '',
         creditHours: 3,
         ects: 5,
-        academicYear: 1,
+        educationLevel: defaultLevel,
+        academicYear: defaultLevel === 'grade_9_10' ? 9 : 1,
         semester: 1,
-        universityId: selectedUni?._id || (universities[0]?._id || ''),
+        universityId:
+          defaultLevel !== 'university' && moeUni
+            ? moeUni._id
+            : selectedUni?._id || (universities[0]?._id || ''),
         description: '',
         prerequisites: '',
         learningObjectives: '',
@@ -372,6 +412,7 @@ const EducationCenter = () => {
       courseCode: courseForm.courseCode.trim().toUpperCase(),
       creditHours: parseInt(courseForm.creditHours, 10) || 3,
       ects: parseInt(courseForm.ects, 10) || 5,
+      educationLevel: courseForm.educationLevel || 'university',
       academicYear: parseInt(courseForm.academicYear, 10) || 1,
       semester: parseInt(courseForm.semester, 10) || 1,
       universityId: courseForm.universityId || selectedUni?._id,
@@ -780,17 +821,53 @@ const EducationCenter = () => {
   // -------------------------------------------------------------
   // Filters & Filtered Lists
   // -------------------------------------------------------------
-  const filteredCurriculumCourses = courses.filter((c) => {
+  const toggleOfflineCourse = (course) => {
+    if (!course?._id) return;
+    setOfflineCourses((prev) => {
+      const next = { ...prev };
+      if (next[course._id]) {
+        delete next[course._id];
+        showNotification('success', `Removed "${course.courseCode}" from offline notes.`);
+      } else {
+        next[course._id] = course;
+        showNotification('success', `Saved "${course.courseCode}" lessons for offline study!`);
+      }
+      try {
+        localStorage.setItem('shelema_offline_courses', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const baseCoursesForCurriculum = showOfflineOnly ? Object.values(offlineCourses) : courses;
+  const filteredCurriculumCourses = baseCoursesForCurriculum.filter((c) => {
+    if (curriculumLevel && (c.educationLevel || 'university') !== curriculumLevel) return false;
     if (curriculumYear && c.academicYear !== parseInt(curriculumYear, 10)) return false;
     if (curriculumSem && c.semester !== parseInt(curriculumSem, 10)) return false;
     return true;
   });
 
   const filteredResCourses = courses.filter((c) => {
+    if (resLevel && (c.educationLevel || 'university') !== resLevel) return false;
     if (resYear && c.academicYear !== parseInt(resYear, 10)) return false;
     if (resSem && c.semester !== parseInt(resSem, 10)) return false;
     return true;
   });
+
+  const formatCourseTermBadge = (course) => {
+    if (course.educationLevel === 'grade_9_10' || course.academicYear === 9 || course.academicYear === 10) {
+      return `Grade ${course.academicYear}, Sem ${course.semester}`;
+    }
+    if (course.educationLevel === 'remedial') {
+      return `Remedial, Sem ${course.semester}`;
+    }
+    if (course.educationLevel === 'freshman') {
+      return `Freshman, Sem ${course.semester}`;
+    }
+    return `Year ${course.academicYear}, Sem ${course.semester}`;
+  };
 
   const videoTutorials = resources.filter(
     (r) =>
@@ -831,13 +908,13 @@ const EducationCenter = () => {
         <div className="max-w-3xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium mb-3">
             <GraduationCap className="h-4 w-4" />
-            CS Education Center & Academic Resource Hub
+            Education Center & Academic Resource Hub
           </div>
           <h2 className="text-2xl font-bold text-white mb-1">
-            Computer Science Academic Hub
+            Ethiopian Education & Academic Hub
           </h2>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Full administrative management & student portal: Harmonized 4-year curricula, official course documents, video tutorials, practice exams with protected answer keys, worked projects, and grounded AI tutoring.
+            Full administrative management & student portal: Grade 9-10 (Secondary), Remedial Program, Freshman Common Courses, and 4-year University Computer Science curricula with official documents, video tutorials, practice exams, worked projects, and grounded AI tutoring.
           </p>
         </div>
       </div>
@@ -911,10 +988,16 @@ const EducationCenter = () => {
               <div>
                 <h3 className="font-semibold text-white text-sm flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-emerald-400" />
-                  {selectedUni?.name} — Computer Science Curriculum
+                  {curriculumLevel === 'grade_9_10'
+                    ? 'Secondary School (Grade 9-10) Curriculum'
+                    : curriculumLevel === 'remedial'
+                    ? 'University Remedial Program Curriculum'
+                    : curriculumLevel === 'freshman'
+                    ? 'University Freshman Common Curriculum'
+                    : `${selectedUni?.name || 'Ethiopian Education'} — Curriculum`}
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Ethiopian Harmonized Modular 4-Year Undergraduate Curriculum
+                  Grade 9-10, Remedial, Freshman & Harmonized 4-Year University Curricula
                 </p>
               </div>
 
@@ -928,10 +1011,56 @@ const EducationCenter = () => {
               </button>
             </div>
 
+            {/* Class / Education Level Track Selector */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-950/80 p-2.5 rounded-xl border border-slate-800">
+              <span className="text-[11px] font-semibold text-slate-400 mr-1">Class / Track:</span>
+              {[
+                { id: '', label: 'All Classes' },
+                { id: 'grade_9_10', label: '🏫 Grade 9-10' },
+                { id: 'remedial', label: '📘 Remedial' },
+                { id: 'freshman', label: '🎓 Freshman' },
+                { id: 'university', label: '🏛️ University CS' },
+              ].map((lvl) => (
+                <button
+                  key={lvl.id}
+                  onClick={() => {
+                    setShowOfflineOnly(false);
+                    setCurriculumLevel(lvl.id);
+                    setCurriculumYear('');
+                    setCurriculumSem('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    !showOfflineOnly && curriculumLevel === lvl.id
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
+                      : 'bg-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {lvl.label}
+                </button>
+              ))}
+              <button
+                onClick={() => setShowOfflineOnly((prev) => !prev)}
+                className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+                  showOfflineOnly
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'bg-slate-900 text-emerald-400 border-emerald-500/30 hover:bg-slate-800'
+                }`}
+              >
+                💾 Offline Saved ({Object.keys(offlineCourses).length})
+              </button>
+            </div>
+
             {/* Year & Semester Filter Bar */}
             <div className="flex flex-wrap items-center gap-2 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-              <span className="text-[11px] font-semibold text-slate-400 mr-1">Year:</span>
-              {['', '1', '2', '3', '4'].map((yr) => (
+              <span className="text-[11px] font-semibold text-slate-400 mr-1">
+                {curriculumLevel === 'grade_9_10' ? 'Grade:' : 'Year / Grade:'}
+              </span>
+              {(curriculumLevel === 'grade_9_10'
+                ? ['', '9', '10']
+                : curriculumLevel === 'remedial' || curriculumLevel === 'freshman'
+                ? ['', '1']
+                : ['', '1', '2', '3', '4']
+              ).map((yr) => (
                 <button
                   key={yr}
                   onClick={() => setCurriculumYear(yr)}
@@ -941,7 +1070,7 @@ const EducationCenter = () => {
                       : 'bg-slate-800 text-slate-400 hover:text-white'
                   }`}
                 >
-                  {yr === '' ? 'All' : `Year ${yr}`}
+                  {yr === '' ? 'All' : yr === '9' || yr === '10' ? `Grade ${yr}` : `Year ${yr}`}
                 </button>
               ))}
 
@@ -987,7 +1116,7 @@ const EducationCenter = () => {
                         </span>
                         <div className="flex items-center gap-1">
                           <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded-full text-slate-300">
-                            Year {course.academicYear}, Sem {course.semester}
+                            {formatCourseTermBadge(course)}
                           </span>
                         </div>
                       </div>
@@ -997,9 +1126,24 @@ const EducationCenter = () => {
                       </p>
                     </div>
 
-                    <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
-                      <div className="text-[10px] text-slate-400">
-                        ⚡ {course.creditHours} Credits ({course.ects || 5} ECTS)
+                    <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            setSelectedCourse(course);
+                            setActiveUnitIdx(0);
+                            setLessonModalCourse(course);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          Lessons {course.units?.length ? `(${course.units.length})` : ''}
+                        </button>
+                        {offlineCourses[course._id] && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                            💾 Offline
+                          </span>
+                        )}
                       </div>
 
                       {/* Admin Controls */}
@@ -1062,11 +1206,33 @@ const EducationCenter = () => {
 
           {/* Cascading Filter Bar */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {/* Education Class / Track Filter */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+                  1. Class / Level
+                </label>
+                <select
+                  value={resLevel}
+                  onChange={(e) => {
+                    setResLevel(e.target.value);
+                    setResYear('');
+                    setSelectedResCourse('');
+                  }}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
+                >
+                  <option value="">🎯 All Classes</option>
+                  <option value="grade_9_10">🏫 Grade 9-10</option>
+                  <option value="remedial">📘 Remedial</option>
+                  <option value="freshman">🎓 Freshman</option>
+                  <option value="university">🏛️ University CS</option>
+                </select>
+              </div>
+
               {/* University Filter */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                  1. University
+                  2. Institution
                 </label>
                 <select
                   value={selectedResUni}
@@ -1076,7 +1242,7 @@ const EducationCenter = () => {
                   }}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
                 >
-                  <option value="">🏛️ All Universities (National)</option>
+                  <option value="">🏛️ All Institutions</option>
                   {universities.map((u) => (
                     <option key={u._id} value={u._id}>
                       {u.shortCode} — {u.name}
@@ -1085,10 +1251,10 @@ const EducationCenter = () => {
                 </select>
               </div>
 
-              {/* Year Filter */}
+              {/* Year / Grade Filter */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                  2. Academic Year
+                  3. Grade / Year
                 </label>
                 <select
                   value={resYear}
@@ -1098,8 +1264,10 @@ const EducationCenter = () => {
                   }}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
                 >
-                  <option value="">📅 All Years (1-4)</option>
-                  <option value="1">1️⃣ Year 1 (Freshman)</option>
+                  <option value="">📅 All Grades & Years</option>
+                  <option value="9">🏫 Grade 9</option>
+                  <option value="10">🏫 Grade 10</option>
+                  <option value="1">1️⃣ Year 1 (Freshman / Remedial)</option>
                   <option value="2">2️⃣ Year 2 (Sophomore)</option>
                   <option value="3">3️⃣ Year 3 (Junior)</option>
                   <option value="4">4️⃣ Year 4 (Senior)</option>
@@ -1109,7 +1277,7 @@ const EducationCenter = () => {
               {/* Semester Filter */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                  3. Semester
+                  4. Semester
                 </label>
                 <select
                   value={resSem}
@@ -1128,17 +1296,17 @@ const EducationCenter = () => {
               {/* Course Filter */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-                  4. Course ({filteredResCourses.length} available)
+                  5. Subject ({filteredResCourses.length} available)
                 </label>
                 <select
                   value={selectedResCourse}
                   onChange={(e) => setSelectedResCourse(e.target.value)}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
                 >
-                  <option value="">📚 All Courses</option>
+                  <option value="">📚 All Subjects</option>
                   {filteredResCourses.map((c) => (
                     <option key={c._id} value={c._id}>
-                      [{c.courseCode}] {c.title} (Y{c.academicYear}S{c.semester})
+                      [{c.courseCode}] {c.title} ({formatCourseTermBadge(c)})
                     </option>
                   ))}
                 </select>
@@ -1499,6 +1667,32 @@ const EducationCenter = () => {
               </button>
             </div>
           </div>
+
+          {!activeQuiz && (
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
+              <span className="text-[11px] font-semibold text-slate-400 mr-1">Filter by Class:</span>
+              {[
+                { id: '', label: 'All Exams' },
+                { id: 'grade_9_10', label: '🏫 Grade 9-10' },
+                { id: 'remedial', label: '📘 Remedial' },
+                { id: 'freshman', label: '🎓 Freshman' },
+                { id: 'university', label: '🏛️ University CS' },
+                ...(selectedCourse ? [{ id: 'selected', label: `📌 ${selectedCourse.courseCode}` }] : []),
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() => setAssessmentLevel(opt.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    assessmentLevel === opt.id
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'bg-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {!activeQuiz ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1923,38 +2117,84 @@ const EducationCenter = () => {
                 </div>
               </div>
 
-              {/* University Selector */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  University <span className="text-rose-400">*</span>
-                </label>
-                <select
-                  value={courseForm.universityId}
-                  onChange={(e) => setCourseForm({ ...courseForm, universityId: e.target.value })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
-                >
-                  {universities.map((u) => (
-                    <option key={u._id} value={u._id}>
-                      {u.name} ({u.shortCode})
-                    </option>
-                  ))}
-                </select>
+              {/* Institution & Education Class Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    Institution / University <span className="text-rose-400">*</span>
+                  </label>
+                  <select
+                    value={courseForm.universityId}
+                    onChange={(e) => setCourseForm({ ...courseForm, universityId: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
+                  >
+                    {universities.map((u) => (
+                      <option key={u._id} value={u._id}>
+                        {u.name} ({u.shortCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    Class / Education Level <span className="text-rose-400">*</span>
+                  </label>
+                  <select
+                    value={courseForm.educationLevel || 'university'}
+                    onChange={(e) => {
+                      const nextLevel = e.target.value;
+                      setCourseForm({
+                        ...courseForm,
+                        educationLevel: nextLevel,
+                        academicYear:
+                          nextLevel === 'grade_9_10'
+                            ? 9
+                            : nextLevel === 'remedial' || nextLevel === 'freshman'
+                            ? 1
+                            : courseForm.academicYear > 5
+                            ? 1
+                            : courseForm.academicYear,
+                      });
+                    }}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
+                  >
+                    <option value="grade_9_10">🏫 Grade 9-10 (Secondary)</option>
+                    <option value="remedial">📘 Remedial Program</option>
+                    <option value="freshman">🎓 Freshman Program</option>
+                    <option value="university">🏛️ University Degree (CS)</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Year, Semester, Credits, ECTS Grid */}
+              {/* Year / Grade, Semester, Credits, ECTS Grid */}
               <div className="grid grid-cols-4 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">Year</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    {courseForm.educationLevel === 'grade_9_10' ? 'Grade' : 'Year'}
+                  </label>
                   <select
                     value={courseForm.academicYear}
                     onChange={(e) => setCourseForm({ ...courseForm, academicYear: e.target.value })}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2 py-2 text-xs text-slate-200"
                   >
-                    {[1, 2, 3, 4].map((y) => (
-                      <option key={y} value={y}>
-                        Year {y}
-                      </option>
-                    ))}
+                    {courseForm.educationLevel === 'grade_9_10'
+                      ? [9, 10].map((g) => (
+                          <option key={g} value={g}>
+                            Grade {g}
+                          </option>
+                        ))
+                      : courseForm.educationLevel === 'remedial' || courseForm.educationLevel === 'freshman'
+                      ? [1].map((y) => (
+                          <option key={y} value={y}>
+                            {courseForm.educationLevel === 'remedial' ? 'Remedial' : 'Freshman'}
+                          </option>
+                        ))
+                      : [1, 2, 3, 4].map((y) => (
+                          <option key={y} value={y}>
+                            Year {y}
+                          </option>
+                        ))}
                   </select>
                 </div>
 
@@ -2920,6 +3160,178 @@ const EducationCenter = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* MODAL 7: Low-Data Unit Lessons & Whiteboard Reader (Bedo Style) */}
+      {/* ------------------------------------------------------------- */}
+      {lessonModalCourse && (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="max-w-3xl w-full bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 relative space-y-4 my-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-bold">
+                    {lessonModalCourse.courseCode}
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                    {formatCourseTermBadge(lessonModalCourse)}
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    ⚡ Low-Data Mode
+                  </span>
+                </div>
+                <h3 className="font-bold text-base text-white mt-1.5">
+                  {lessonModalCourse.title}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleOfflineCourse(lessonModalCourse)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                    offlineCourses[lessonModalCourse._id]
+                      ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  }`}
+                >
+                  {offlineCourses[lessonModalCourse._id] ? '✅ Saved Offline' : '💾 Save Offline'}
+                </button>
+                <button
+                  onClick={() => setLessonModalCourse(null)}
+                  className="text-slate-400 hover:text-white text-sm px-2"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {Array.isArray(lessonModalCourse.units) && lessonModalCourse.units.length > 0 ? (
+              <>
+                {/* Unit Pills */}
+                <div className="flex flex-wrap gap-2">
+                  {lessonModalCourse.units.map((u, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setActiveUnitIdx(idx)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                        activeUnitIdx === idx
+                          ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      Unit {u.unitNumber || idx + 1}: {u.title}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Active Unit Whiteboard Content */}
+                {(() => {
+                  const unit = lessonModalCourse.units[activeUnitIdx] || lessonModalCourse.units[0];
+                  return (
+                    <div className="space-y-4 bg-slate-950/70 border border-slate-800 rounded-2xl p-5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-sm text-emerald-300">
+                          📘 Unit {unit.unitNumber || activeUnitIdx + 1}: {unit.title}
+                        </h4>
+                        <span className="text-[11px] font-mono text-slate-400">
+                          ⏱️ ~{unit.estimatedMinutes || 20} mins
+                        </span>
+                      </div>
+
+                      {unit.summary && (
+                        <p className="text-xs text-slate-200 leading-relaxed">{unit.summary}</p>
+                      )}
+
+                      {unit.keyConcepts?.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                            Key Concepts & Formulas
+                          </div>
+                          <ul className="space-y-1 text-xs text-slate-300 list-disc list-inside">
+                            {unit.keyConcepts.map((kc, kIdx) => (
+                              <li key={kIdx}>{kc}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {unit.workedExample && (
+                        <div>
+                          <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider mb-1.5">
+                            🖍️ Digital Whiteboard Worked Example
+                          </div>
+                          <pre className="p-4 rounded-xl bg-slate-900 border border-amber-500/20 text-xs font-mono text-emerald-200 whitespace-pre-wrap leading-relaxed">
+                            {unit.workedExample}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </>
+            ) : (
+              <div className="p-5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2 text-xs text-slate-300">
+                <p>{lessonModalCourse.description || 'Curriculum syllabus & learning objectives:'}</p>
+                {lessonModalCourse.learningObjectives?.length > 0 && (
+                  <ul className="list-disc list-inside space-y-1 text-slate-400">
+                    {lessonModalCourse.learningObjectives.map((obj, idx) => (
+                      <li key={idx}>{obj}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* Quick Action Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCourse(lessonModalCourse);
+                    setAssessmentLevel('selected');
+                    setLessonModalCourse(null);
+                    setActiveSubTab('assessments');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-semibold"
+                >
+                  📝 Practice Quiz
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedResCourse(lessonModalCourse._id);
+                    setLessonModalCourse(null);
+                    setActiveSubTab('resources');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold"
+                >
+                  📄 Study Documents
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCourse(lessonModalCourse);
+                    setLessonModalCourse(null);
+                    setActiveSubTab('tutor');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold"
+                >
+                  🤖 Ask AI Tutor
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLessonModalCourse(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

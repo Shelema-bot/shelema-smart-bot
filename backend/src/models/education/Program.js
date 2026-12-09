@@ -15,8 +15,14 @@ const programSchema = new mongoose.Schema(
     },
     degreeLevel: {
       type: String,
-      enum: ['BSc', 'MSc', 'PhD', 'Diploma'],
+      enum: ['BSc', 'MSc', 'PhD', 'Diploma', 'Freshman', 'Remedial', 'HighSchool'],
       default: 'BSc',
+    },
+    educationLevel: {
+      type: String,
+      enum: ['grade_9_10', 'remedial', 'freshman', 'university'],
+      default: 'university',
+      index: true,
     },
     department: {
       type: String,

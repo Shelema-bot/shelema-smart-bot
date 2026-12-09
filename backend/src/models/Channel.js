@@ -19,7 +19,7 @@ const channelSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ['official', 'education', 'community', 'football', 'other'],
+      enum: ['official', 'education', 'community', 'other'],
       default: 'official',
     },
     description: {

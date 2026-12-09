@@ -254,18 +254,18 @@ test('GET and PUT /api/admin/settings persist system configuration & social link
       },
       body: JSON.stringify({
         defaultLanguage: 'om',
-        footballCacheTtlSeconds: 600,
+        displayTimezone: 'Africa/Addis_Ababa',
       }),
     });
     assert.strictEqual(putRes.status, 200);
     const putBody = await putRes.json();
     assert.strictEqual(putBody.settings.defaultLanguage, 'om');
-    assert.strictEqual(putBody.settings.footballCacheTtlSeconds, 600);
+    assert.strictEqual(putBody.settings.displayTimezone, 'Africa/Addis_Ababa');
 
     // Restore original defaultLanguage
     await SystemSetting.findOneAndUpdate(
       { key: 'global' },
-      { defaultLanguage: originalLang, footballCacheTtlSeconds: 300 }
+      { defaultLanguage: originalLang, displayTimezone: 'America/New_York' }
     );
   } finally {
     server.close();

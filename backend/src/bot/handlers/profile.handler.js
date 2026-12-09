@@ -38,11 +38,7 @@ const profileHandler = async (ctx) => {
 
   if (isAdmin) {
     profileLines.push(`👑 *Admin Privilege:* Full root permissions, form creator, student management & support inbox`);
-    profileLines.push(`🎓 *Student Persona:* Unrestricted access to take exams, AI CS tutor, curriculum materials & capstones`);
-  }
-
-  if (u.favouriteClub) {
-    profileLines.push(`⚽ *${t ? t('favouriteClub') : 'Favourite Club'}:* ${u.favouriteClub}`);
+    profileLines.push(`🎓 *Student Persona:* Unrestricted access to take exams, AI Tutor, curriculum materials & capstones`);
   }
 
   profileLines.push(`━━━━━━━━━━━━━━━━━━━`);

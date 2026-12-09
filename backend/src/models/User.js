@@ -65,21 +65,12 @@ const userSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
-    favouriteClub: {
+    // Educational preferences (Education Center: Grade 9-10, Remedial, Freshman & University)
+    educationLevel: {
       type: String,
-      default: '',
+      enum: ['grade_9_10', 'remedial', 'freshman', 'university'],
+      default: 'university',
     },
-    // Football Center Live Alert Subscriptions
-    footballAlertsEnabled: {
-      type: Boolean,
-      default: true,
-      index: true,
-    },
-    subscribedLeagues: {
-      type: [String],
-      default: ['ethiopia', 'epl', 'ucl'],
-    },
-    // Educational preferences (Computer Science Education Center)
     selectedUniversity: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'University',
@@ -95,7 +86,7 @@ const userSchema = new mongoose.Schema(
     academicYear: {
       type: Number,
       min: 1,
-      max: 5,
+      max: 12,
     },
     semester: {
       type: Number,

@@ -1580,8 +1580,8 @@ const adminActionHandler = async (ctx) => {
   if (data === 'admin_edu_addcourse_prompt') {
     if (ctx.session) ctx.session.step = 'admin_awaiting_addcourse';
     return ctx.replyWithMarkdown(
-      `➕ *Add New Course to Curriculum*\n━━━━━━━━━━━━━━━━━━━━━━━━━\nPlease reply with the course details in this format:\n\`<Code> | <Title> | <Year 1-4> | <Semester 1-2> | [Credits]\`\n\n*Example:*\n\`CoSc3051 | Artificial Intelligence | 3 | 2 | 3\`\n\nOr reply \`/cancel\` to abort.`,
-      Markup.inlineKeyboard([[Markup.button.callback('⬅️ CS Admin Hub', 'admin_edu_hub')]])
+      `➕ *Add New Course to Curriculum*\n━━━━━━━━━━━━━━━━━━━━━━━━━\nPlease reply with the course details in this format:\n\`<Code> | <Title> | <Year/Grade 1-10> | <Semester 1-2> | [Credits] | [Level]\`\n\n*Levels:* \`grade_9_10\`, \`remedial\`, \`freshman\`, \`university\`\n*Example:*\n\`CoSc3051 | Artificial Intelligence | 3 | 2 | 3 | university\`\n\`MATH0901 | Mathematics Grade 9 | 9 | 1 | 4 | grade_9_10\`\n\nOr reply \`/cancel\` to abort.`,
+      Markup.inlineKeyboard([[Markup.button.callback('⬅️ Education Admin Hub', 'admin_edu_hub')]])
     );
   }
   if (data === 'admin_edu_addvideo_prompt') {
@@ -1870,14 +1870,14 @@ const addCourseCommandHandler = async (ctx) => {
   if (!args) {
     if (ctx.session) ctx.session.step = 'admin_awaiting_addcourse';
     return ctx.replyWithMarkdown(
-      `📚 *Add Course to CS Curriculum*\n━━━━━━━━━━━━━━━━━━━━━━━━━\nPlease reply with the course details in this format:\n\`<Code> | <Title> | <Year 1-4> | <Semester 1-2> | [Credit Hours]\`\n\n*Example:*\n\`CoSc3051 | Artificial Intelligence | 3 | 2 | 3\`\n\nOr reply \`/cancel\` to abort.`
+      `📚 *Add Course to Education Curriculum*\n━━━━━━━━━━━━━━━━━━━━━━━━━\nPlease reply with the course details in this format:\n\`<Code> | <Title> | <Year/Grade 1-10> | <Semester 1-2> | [Credits] | [Level]\`\n\n*Levels:* \`grade_9_10\`, \`remedial\`, \`freshman\`, \`university\`\n*Example:*\n\`CoSc3051 | Artificial Intelligence | 3 | 2 | 3 | university\`\n\nOr reply \`/cancel\` to abort.`
     );
   }
 
   const parts = args.split('|').map((p) => p.trim());
   if (parts.length < 4) {
     return ctx.replyWithMarkdown(
-      `⚠️ *Invalid Format.*\nUsage: \`/addcourse <Code> | <Title> | <Year> | <Semester> | [Credits]\`\nExample: \`/addcourse CoSc3051 | Artificial Intelligence | 3 | 2 | 3\``
+      `⚠️ *Invalid Format.*\nUsage: \`/addcourse <Code> | <Title> | <Year/Grade> | <Semester> | [Credits] | [Level]\`\nExample: \`/addcourse CoSc3051 | Artificial Intelligence | 3 | 2 | 3 | university\``
     );
   }
 
@@ -1886,6 +1886,12 @@ const addCourseCommandHandler = async (ctx) => {
   const academicYear = parseInt(parts[2], 10) || 1;
   const semester = parseInt(parts[3], 10) || 1;
   const creditHours = parts[4] ? parseInt(parts[4], 10) : 3;
+  const rawLevel = (parts[5] || '').toLowerCase();
+  const educationLevel = ['grade_9_10', 'remedial', 'freshman', 'university'].includes(rawLevel)
+    ? rawLevel
+    : academicYear === 9 || academicYear === 10
+    ? 'grade_9_10'
+    : 'university';
 
   try {
     let university = await University.findOne();
@@ -1920,6 +1926,7 @@ const addCourseCommandHandler = async (ctx) => {
     const course = await Course.create({
       title,
       courseCode,
+      educationLevel,
       academicYear,
       semester,
       creditHours,

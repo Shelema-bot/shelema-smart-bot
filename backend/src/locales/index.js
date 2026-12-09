@@ -8,7 +8,7 @@
 
 const locales = {
   en: {
-    welcome: '👋 Welcome to *Shelema Smart Bot*!\n\nYour AI-powered, multilingual assistant for live football, community updates, support, and services.',
+    welcome: '👋 Welcome to *Shelema Smart Bot*!\n\nYour AI-powered, multilingual assistant for Ethiopian education (Grade 9-10, Remedial, Freshman & University CS), community updates, support, and services.',
     chooseLanguage: '🌐 Please select your preferred language:',
     languageChanged: '✅ Language successfully set to *English*.',
     profileTitle: '👤 *User Profile*',
@@ -17,7 +17,6 @@ const locales = {
     telegramId: 'Telegram ID',
     language: 'Language',
     role: 'Role',
-    favouriteClub: 'Favourite Club',
     notSet: 'Not set',
     helpTitle: '📖 *Available Commands*',
     helpCommands: [
@@ -39,7 +38,7 @@ const locales = {
       '/social - View official social media profiles',
       '/help - Display this help guide',
     ].join('\n'),
-    educationWelcome: '🎓 *Ethiopian University Computer Science Education Center*\n\nAccess verified university curricula, course notes, practice assessments, worked projects, and an AI tutor grounded in official materials.',
+    educationWelcome: '🎓 *Ethiopian Education Center (Grade 9-10, Remedial, Freshman & University CS)*\n\nAccess verified curricula, study notes, practice assessments, worked projects, and an AI tutor grounded in official materials.',
     selectUniversity: '🏛️ Please select your Ethiopian University:',
     selectCourse: '📚 Select a Computer Science Course:',
     universitySaved: '✅ Preferred university set to: *{name}*',
@@ -50,7 +49,7 @@ const locales = {
     serverError: '⚠️ An unexpected error occurred. Please try again later.',
   },
   om: {
-    welcome: '👋 Baga nagaan gara *Shelema Smart Bot* dhuftan!\n\nGargaaraa keessan kan AI, kubbaa miilaa kallattii, qunnamtii hawaasaa, fi tajaajiloota garaa garaaf qophaa\'e.',
+    welcome: '👋 Baga nagaan gara *Shelema Smart Bot* dhuftan!\n\nGargaaraa keessan kan AI, barnoota (Kutaa 9-10, Remedial, Freshman fi Yuunivarsiitii), qunnamtii hawaasaa, fi tajaajiloota garaa garaaf qophaa\'e.',
     chooseLanguage: '🌐 Maaloo afaan filannoo keessanii filadhaa:',
     languageChanged: '✅ Afaan gara *Afaan Oromootti* jijjiirameera.',
     profileTitle: '👤 *Ibsa Eenyummaa Fayyadamaa*',
@@ -59,7 +58,6 @@ const locales = {
     telegramId: 'Eenyummaa Telegram',
     language: 'Afaan',
     role: 'Gahee',
-    favouriteClub: 'Garee Jaallatamaa',
     notSet: 'Hinto\'amne',
     helpTitle: '📖 *Ajajoota Jiran*',
     helpCommands: [
@@ -81,7 +79,7 @@ const locales = {
       '/social - Marsariitii fi miidiyaa hawaasaa ilaali',
       '/help - Gargaarsa fi ajajoota ilaali',
     ].join('\n'),
-    educationWelcome: '🎓 *Giddugala Barnoota Saayinsii Kompiitaraa Yuunivarsiitiiwwan Itoophiyaa*\n\nSilabasii sirrii, nootiiwwan koorsii, qormaata shaakalaa, piroojektiiwwan, fi gargaaraa AI argadhaa.',
+    educationWelcome: '🎓 *Giddugala Barnootaa Itoophiyaa (Kutaa 9-10, Remedial, Freshman fi Yuunivarsiitii)*\n\nSilabasii sirrii, nootiiwwan koorsii, qormaata shaakalaa, piroojektiiwwan, fi gargaaraa AI argadhaa.',
     selectUniversity: '🏛️ Maaloo Yuunivarsiitii keessan filadhaa:',
     selectCourse: '📚 Koorsii Saayinsii Kompiitaraa filadhaa:',
     universitySaved: '✅ Yuunivarsiitiin kee gara: *{name}* tti jijjiirameera.',
@@ -92,7 +90,7 @@ const locales = {
     serverError: '⚠️ Dogoggorri uumameera. Maaloo booda irra deebi\'aa yaalaa.',
   },
   am: {
-    welcome: '👋 ወደ *Shelema Smart Bot* እንኳን ደህና መጡ!\n\nየቀጥታ የእግር ኳስ ውጤቶች፣ የድጋፍ መልዕክቶች እና ዘመናዊ አገልግሎቶችን የሚያገኙበት ባለብዙ ቋንቋ የቴሌግራም ቦት።',
+    welcome: '👋 ወደ *Shelema Smart Bot* እንኳን ደህና መጡ!\n\nየኢትዮጵያ ትምህርት (9-10ኛ ክፍል፣ Remedial፣ Freshman እና ዩኒቨርሲቲ)፣ የድጋፍ መልዕክቶች እና ዘመናዊ አገልግሎቶችን የሚያገኙበት ባለብዙ ቋንቋ የቴሌግራም ቦት።',
     chooseLanguage: '🌐 እባክዎ የሚመርጡትን ቋንቋ ይምረጡ:',
     languageChanged: '✅ ቋንቋዎ በተሳካ ሁኔታ ወደ *አማርኛ* ተቀይሯል።',
     profileTitle: '👤 *የተጠቃሚ መገለጫ*',
@@ -101,7 +99,6 @@ const locales = {
     telegramId: 'የቴሌግራም መለያ',
     language: 'ቋንቋ',
     role: 'ሚና',
-    favouriteClub: 'ተወዳጅ ክለብ',
     notSet: 'አልተመረጠም',
     helpTitle: '📖 *ዝርዝር ትዕዛዞች*',
     helpCommands: [
@@ -123,7 +120,7 @@ const locales = {
       '/social - የማህበራዊ ሚዲያ ገጾቻችንን ለማየት',
       '/help - የእርዳታ መመሪያ ለማግኘት',
     ].join('\n'),
-    educationWelcome: '🎓 *የኢትዮጵያ ዩኒቨርሲቲዎች የኮምፒውተር ሳይንስ የትምህርት ማዕከል*\n\nየተረጋገጡ የኮርስ ሰነዶች፣ ማስታወሻዎች፣ የፈተና ልምምዶች፣ ፕሮጀክቶች እና የአይአይ ረዳት አገልግሎት።',
+    educationWelcome: '🎓 *የኢትዮጵያ ትምህርት ማዕከል (9-10ኛ ክፍል፣ Remedial፣ Freshman እና ዩኒቨርሲቲ)*\n\nየተረጋገጡ የኮርስ ሰነዶች፣ ማስታወሻዎች፣ የፈተና ልምምዶች፣ ፕሮጀክቶች እና የአይአይ ረዳት አገልግሎት።',
     selectUniversity: '🏛️ እባክዎ ዩኒቨርሲቲዎን ይምረጡ:',
     selectCourse: '📚 እባክዎ የኮምፒውተር ሳይንስ ኮርስ ይምረጡ:',
     universitySaved: '✅ የመረጡት ዩኒቨርሲቲ ወደ *{name}* ተቀይሯል።',

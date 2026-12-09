@@ -7,7 +7,7 @@ import {
   Webhook,
   Globe,
   Cpu,
-  Trophy,
+  Clock,
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
@@ -17,9 +17,7 @@ const SystemSettings = () => {
   const [settings, setSettings] = useState({
     defaultLanguage: 'en',
     aiProvider: 'gemini',
-    footballTimezone: 'America/New_York',
-    footballCacheTtlSeconds: 300,
-    footballPollerEnabled: true,
+    displayTimezone: 'America/New_York',
     maintenanceMode: false,
   });
   const [runtime, setRuntime] = useState(null);
@@ -122,7 +120,7 @@ const SystemSettings = () => {
             </h1>
           </div>
           <p className="text-slate-400 text-sm mt-1">
-            Manage global bot defaults, AI engine selection, football cache parameters, and Telegram webhook diagnostics.
+            Manage global bot defaults, AI engine selection, display timezone, and Telegram webhook diagnostics.
           </p>
         </div>
 
@@ -158,12 +156,12 @@ const SystemSettings = () => {
           </div>
 
           <div className="p-4 rounded-xl bg-slate-900/50 border border-slate-800">
-            <div className="text-xs text-slate-400">Football Data Engine</div>
+            <div className="text-xs text-slate-400">Education & Channels</div>
             <div className="text-sm font-bold text-amber-300 mt-1">
-              {runtime.footballProvider} ({runtime.footballSeason}/27)
+              Grade 9-10 • Remedial • Freshman • CS
             </div>
             <div className="text-[11px] text-slate-500 mt-1">
-              API Key: {runtime.footballApiConfigured ? 'Configured' : 'Curated Fallback'}
+              Multilingual Bot & Web Portal Ready
             </div>
           </div>
 
@@ -216,12 +214,12 @@ const SystemSettings = () => {
 
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-              <Trophy className="w-4 h-4 text-amber-400" />
-              Football Display Timezone
+              <Clock className="w-4 h-4 text-amber-400" />
+              System Display Timezone
             </label>
             <select
-              value={settings.footballTimezone}
-              onChange={(e) => setSettings({ ...settings, footballTimezone: e.target.value })}
+              value={settings.displayTimezone || 'America/New_York'}
+              onChange={(e) => setSettings({ ...settings, displayTimezone: e.target.value })}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
             >
               <option value="America/New_York">America/New_York (USA Eastern Time)</option>
@@ -229,41 +227,10 @@ const SystemSettings = () => {
               <option value="UTC">UTC (Universal Coordinated Time)</option>
             </select>
           </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">
-              Football Cache TTL (Seconds)
-            </label>
-            <input
-              type="number"
-              min={30}
-              max={86400}
-              value={settings.footballCacheTtlSeconds}
-              onChange={(e) =>
-                setSettings({ ...settings, footballCacheTtlSeconds: Number(e.target.value) })
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
-            />
-          </div>
         </div>
 
         {/* Toggle switches */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
-          <label className="flex items-center justify-between p-4 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
-            <div>
-              <div className="text-xs font-semibold text-white">Football Live Alert Poller</div>
-              <div className="text-[11px] text-slate-400">
-                Periodically scan live EPL, UCL, and Ethiopian PL matches for goal alerts.
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(settings.footballPollerEnabled)}
-              onChange={(e) => setSettings({ ...settings, footballPollerEnabled: e.target.checked })}
-              className="h-4 w-4 rounded border-slate-700 bg-slate-900 text-indigo-600"
-            />
-          </label>
-
+        <div className="grid grid-cols-1 gap-4 pt-4 border-t border-slate-800">
           <label className="flex items-center justify-between p-4 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
             <div>
               <div className="text-xs font-semibold text-white">Maintenance Mode Flag</div>

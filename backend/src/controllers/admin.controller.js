@@ -369,9 +369,6 @@ const getSystemSettings = async (req, res, next) => {
         geminiModel: aiTutorService.modelName || config.ai.geminiModel,
         openaiConfigured: Boolean(config.ai.openaiApiKey),
         openaiModel: config.ai.openaiModel,
-        footballApiConfigured: Boolean(config.football.apiKey),
-        footballProvider: config.football.provider,
-        footballSeason: config.football.season,
       },
     });
   } catch (error) {
@@ -389,9 +386,7 @@ const updateSystemSettings = async (req, res, next) => {
     const {
       defaultLanguage,
       aiProvider,
-      footballTimezone,
-      footballCacheTtlSeconds,
-      footballPollerEnabled,
+      displayTimezone,
       maintenanceMode,
       socialLinks,
     } = req.body;
@@ -402,17 +397,8 @@ const updateSystemSettings = async (req, res, next) => {
     if (aiProvider && ['gemini', 'openai'].includes(aiProvider)) {
       settings.aiProvider = aiProvider;
     }
-    if (typeof footballTimezone === 'string' && footballTimezone.trim()) {
-      settings.footballTimezone = footballTimezone.trim();
-    }
-    if (footballCacheTtlSeconds !== undefined) {
-      const ttl = parseInt(footballCacheTtlSeconds, 10);
-      if (!Number.isNaN(ttl) && ttl >= 30 && ttl <= 86400) {
-        settings.footballCacheTtlSeconds = ttl;
-      }
-    }
-    if (typeof footballPollerEnabled === 'boolean') {
-      settings.footballPollerEnabled = footballPollerEnabled;
+    if (typeof displayTimezone === 'string' && displayTimezone.trim()) {
+      settings.displayTimezone = displayTimezone.trim();
     }
     if (typeof maintenanceMode === 'boolean') {
       settings.maintenanceMode = maintenanceMode;

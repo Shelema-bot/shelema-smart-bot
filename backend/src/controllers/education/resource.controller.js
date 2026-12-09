@@ -13,6 +13,7 @@ const getResources = async (req, res, next) => {
     const {
       courseId,
       universityId,
+      educationLevel,
       academicYear,
       semester,
       documentType,
@@ -21,13 +22,14 @@ const getResources = async (req, res, next) => {
       provenanceType,
       search,
       page = 1,
-      limit = 20,
+      limit = 40,
     } = req.query;
 
     const filter = { isPublic: true };
 
     if (courseId) filter.course = courseId;
     if (universityId) filter.university = universityId;
+    if (educationLevel) filter.educationLevel = educationLevel;
     if (academicYear) filter.academicYear = parseInt(academicYear, 10);
     if (semester) filter.semester = parseInt(semester, 10);
     if (documentType) filter.documentType = documentType;
@@ -59,7 +61,7 @@ const getResources = async (req, res, next) => {
 
     const [resources, total] = await Promise.all([
       LearningResource.find(filter)
-        .populate('course', 'title courseCode academicYear semester')
+        .populate('course', 'title courseCode academicYear semester educationLevel')
         .populate('university', 'name shortCode')
         .populate('uploadedBy', 'username firstName lastName')
         .populate('reviewer', 'username firstName lastName')
@@ -175,6 +177,7 @@ const uploadResource = async (req, res, next) => {
       university: course.university,
       program: course.program,
       course: course._id,
+      educationLevel: course.educationLevel || 'university',
       academicYear: course.academicYear,
       semester: course.semester,
       documentType,

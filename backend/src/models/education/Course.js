@@ -26,11 +26,17 @@ const courseSchema = new mongoose.Schema(
       type: Number,
       default: 5,
     },
+    educationLevel: {
+      type: String,
+      enum: ['grade_9_10', 'remedial', 'freshman', 'university'],
+      default: 'university',
+      index: true,
+    },
     academicYear: {
       type: Number,
       required: true,
       min: 1,
-      max: 5,
+      max: 12,
       index: true,
     },
     semester: {
@@ -62,6 +68,16 @@ const courseSchema = new mongoose.Schema(
       {
         type: String,
         trim: true,
+      },
+    ],
+    units: [
+      {
+        unitNumber: { type: Number, required: true },
+        title: { type: String, required: true, trim: true },
+        summary: { type: String, default: '' },
+        keyConcepts: [{ type: String, trim: true }],
+        workedExample: { type: String, default: '' },
+        estimatedMinutes: { type: Number, default: 20 },
       },
     ],
     verificationStatus: {

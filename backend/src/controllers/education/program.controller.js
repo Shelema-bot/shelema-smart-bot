@@ -7,7 +7,7 @@ const Course = require('../../models/education/Course');
  */
 const getPrograms = async (req, res, next) => {
   try {
-    const { universityId, degreeLevel } = req.query;
+    const { universityId, degreeLevel, educationLevel } = req.query;
     const filter = {};
 
     if (universityId) {
@@ -15,6 +15,9 @@ const getPrograms = async (req, res, next) => {
     }
     if (degreeLevel) {
       filter.degreeLevel = degreeLevel;
+    }
+    if (educationLevel) {
+      filter.educationLevel = educationLevel;
     }
 
     const programs = await Program.find(filter)
@@ -72,6 +75,7 @@ const createProgram = async (req, res, next) => {
       name,
       code,
       degreeLevel,
+      educationLevel,
       department,
       durationYears,
       universityId,
@@ -85,6 +89,7 @@ const createProgram = async (req, res, next) => {
       name: name || 'Computer Science',
       code: code || 'CS',
       degreeLevel: degreeLevel || 'BSc',
+      educationLevel: educationLevel || 'university',
       department: department || 'Department of Computer Science',
       durationYears: durationYears || 4,
       university: universityId,

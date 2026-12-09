@@ -37,8 +37,14 @@ const {
   settingsCallbackHandler,
   settingsTextHandler,
 } = require('../src/bot/handlers/settings.handler');
+const {
+  educationHandler,
+  courseUnitsHandler,
+  unitDetailHandler,
+  educationCallbackHandler,
+} = require('../src/bot/handlers/education.handler');
+const Course = require('../src/models/education/Course');
 const authGateMiddleware = require('../src/bot/middlewares/authGate.middleware');
-const footballService = require('../src/services/footballService');
 
 before(async () => {
   await connectDB();
@@ -330,16 +336,6 @@ test('/dm and /directmessage commands trigger support messaging', async () => {
   assert.ok(supportText.includes('Support Inquiry Dispatched!') || supportText.includes('Direct Administrator Support Desk'));
 });
 
-test('Football Center formats match times in USA Eastern Time (ET)', async () => {
-  const matchesResult = await footballService.getMatches('epl');
-  assert.ok(Array.isArray(matchesResult.matches));
-  assert.ok(matchesResult.matches.length > 0);
-
-  const sampleMatch = matchesResult.matches[0];
-  assert.ok(sampleMatch.matchTime.includes('ET'), 'Match time must display USA Eastern Time (ET)');
-  assert.ok(sampleMatch.matchTime.includes('EAT'), 'Match time must display secondary Addis Ababa count (EAT)');
-});
-
 test('Admin acts as both Administrator and Student with interactive Admin Panel', async () => {
   const adminUser = {
     _id: new mongoose.Types.ObjectId(),
@@ -407,7 +403,7 @@ test('Admin acts as both Administrator and Student with interactive Admin Panel'
   });
   await adminActionHandler(ctxSwitch);
   const switchText = ctxSwitch.getRepliedText() || ctxSwitch.getEditedText();
-  assert.ok(switchText.includes('Computer Science Education Center'), 'Must switch to education center');
+  assert.ok(switchText.includes('Education Center'), 'Must switch to education center');
 
   // 6. Admin can view students directory
   const ctxStudents = createMockContext({
@@ -681,7 +677,7 @@ test('Email & Password Login asks for email and password and authenticates user'
   }
 });
 
-test('Settings allows users to change password, update profile, and toggle football match alerts', async () => {
+test('Settings allows users to change password and update profile', async () => {
   const testId = '3344556677';
 
   try {
@@ -694,7 +690,6 @@ test('Settings allows users to change password, update profile, and toggle footb
       lastName: 'User',
       role: 'user',
       email: 'initial@shelema.edu',
-      footballAlertsEnabled: true,
     });
 
     // 1. Open settings
@@ -728,27 +723,6 @@ test('Settings allows users to change password, update profile, and toggle footb
     const userWithName = await User.findOne({ telegramId: testId });
     assert.strictEqual(userWithName.firstName, 'Abebe');
     assert.strictEqual(userWithName.lastName, 'Bikila');
-
-    // 4. Update favourite club
-    const ctxClub = createMockContext({
-      from: { id: Number(testId), username: 'settingsuser' },
-      user: userWithName,
-      session: { step: 'settings_awaiting_club' },
-      message: { text: 'Arsenal' },
-    });
-    await settingsTextHandler(ctxClub);
-    const userWithClub = await User.findOne({ telegramId: testId });
-    assert.strictEqual(userWithClub.favouriteClub, 'Arsenal');
-
-    // 5. Toggle match alerts
-    const ctxToggle = createMockContext({
-      from: { id: Number(testId), username: 'settingsuser' },
-      user: userWithClub,
-      callbackQuery: { data: 'settings_toggle_alerts' },
-    });
-    await settingsCallbackHandler(ctxToggle);
-    const userToggled = await User.findOne({ telegramId: testId });
-    assert.strictEqual(userToggled.footballAlertsEnabled, false, 'Must toggle alerts from true to false');
   } finally {
     await User.deleteMany({ telegramId: testId });
   }
@@ -988,5 +962,94 @@ test('Conversational login with username accepts handle and takes user directly 
   } finally {
     await User.deleteMany({ $or: [{ telegramId: testId }, { username: testUsername }] });
     await Session.deleteMany({ telegramId: testId });
+  }
+});
+
+test('/education supports Grade 9-10, Remedial, and Freshman class selection', async () => {
+  const testId = '5544332211';
+  await User.deleteMany({ telegramId: testId });
+
+  try {
+    const user = await User.create({
+      telegramId: testId,
+      username: 'edustudent',
+      firstName: 'Edu',
+      role: 'user',
+      language: 'en',
+    });
+
+    // 1. Open /education menu
+    const ctxMenu = createMockContext({
+      from: { id: Number(testId), username: 'edustudent' },
+      user,
+    });
+    await educationHandler(ctxMenu);
+    const menuText = ctxMenu.getRepliedText() || ctxMenu.getEditedText();
+    assert.ok(menuText.includes('Education Center'), 'Must render Education Center welcome');
+
+    // 2. Select Grade 9-10 level
+    const ctxG910 = createMockContext({
+      from: { id: Number(testId) },
+      user,
+      callbackQuery: { data: 'edu_set_level_grade_9_10' },
+    });
+    await educationCallbackHandler(ctxG910);
+    let updated = await User.findOne({ telegramId: testId });
+    assert.strictEqual(updated.educationLevel, 'grade_9_10');
+    const g910Text = ctxG910.getRepliedText() || ctxG910.getEditedText();
+    assert.ok(g910Text.includes('Grade 9') && g910Text.includes('Grade 10'), 'Must prompt Grade 9 or Grade 10');
+
+    // 3. Select Grade 10
+    const ctxG10 = createMockContext({
+      from: { id: Number(testId) },
+      user: updated,
+      callbackQuery: { data: 'edu_set_year_10' },
+    });
+    await educationCallbackHandler(ctxG10);
+    updated = await User.findOne({ telegramId: testId });
+    assert.strictEqual(updated.academicYear, 10);
+    assert.strictEqual(updated.educationLevel, 'grade_9_10');
+
+    // 4. Select Remedial level
+    const ctxRem = createMockContext({
+      from: { id: Number(testId) },
+      user: updated,
+      callbackQuery: { data: 'edu_set_level_remedial' },
+    });
+    await educationCallbackHandler(ctxRem);
+    updated = await User.findOne({ telegramId: testId });
+    assert.strictEqual(updated.educationLevel, 'remedial');
+
+    // 5. Select Freshman level
+    const ctxFrsh = createMockContext({
+      from: { id: Number(testId) },
+      user: updated,
+      callbackQuery: { data: 'edu_set_level_freshman' },
+    });
+    await educationCallbackHandler(ctxFrsh);
+    updated = await User.findOne({ telegramId: testId });
+    assert.strictEqual(updated.educationLevel, 'freshman');
+
+    // 6. Browse unit lessons & worked example for a Freshman course (if seeded)
+    const frshCourse = await Course.findOne({ courseCode: 'MATH1011F', educationLevel: 'freshman' });
+    if (frshCourse && frshCourse.units?.length > 0) {
+      const ctxUnits = createMockContext({
+        from: { id: Number(testId) },
+        user: updated,
+      });
+      await courseUnitsHandler(ctxUnits, frshCourse._id);
+      const unitsText = ctxUnits.getRepliedText() || ctxUnits.getEditedText();
+      assert.ok(unitsText.includes('Low-Data Lessons'), 'Must render unit lessons list');
+
+      const ctxUnitDetail = createMockContext({
+        from: { id: Number(testId) },
+        user: updated,
+      });
+      await unitDetailHandler(ctxUnitDetail, frshCourse._id, 0);
+      const unitDetailText = ctxUnitDetail.getRepliedText() || ctxUnitDetail.getEditedText();
+      assert.ok(unitDetailText.includes('Whiteboard Worked Example'), 'Must render whiteboard worked example');
+    }
+  } finally {
+    await User.deleteMany({ telegramId: testId });
   }
 });

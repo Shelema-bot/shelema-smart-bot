@@ -8,7 +8,6 @@ import {
   Radio,
   FileSpreadsheet,
   Sparkles,
-  Trophy,
   Share2,
   Settings,
   X,
@@ -19,13 +18,12 @@ const Sidebar = ({ health, mobileOpen = false, onCloseMobile }) => {
 
   const navigation = [
     { id: 'overview', name: t('overview'), icon: LayoutDashboard },
-    { id: 'education', name: 'CS Education', icon: GraduationCap, badge: 'Hub' },
+    { id: 'education', name: 'Education Center', icon: GraduationCap, badge: 'Hub' },
     { id: 'users', name: t('userManagement'), icon: Users, badge: 'Mod 1' },
     { id: 'messages', name: t('directMessaging'), icon: MessageSquare, badge: 'Mod 2' },
     { id: 'channels', name: t('channels'), icon: Radio, badge: 'Mod 3' },
     { id: 'forms', name: t('formBuilder'), icon: FileSpreadsheet, badge: 'Mod 4' },
     { id: 'ai', name: t('aiAssistant'), icon: Sparkles, badge: 'Mod 5' },
-    { id: 'football', name: t('footballCenter'), icon: Trophy, badge: 'Mod 6' },
     { id: 'social', name: t('socialMedia'), icon: Share2, badge: 'Mod 8' },
     { id: 'settings', name: t('settings'), icon: Settings },
   ];

@@ -13,8 +13,9 @@ const getDbStatus = () => {
 };
 
 const getHealth = (req, res) => {
+  const tz = config.displayTimezone || 'America/New_York';
   const addisTime = new Intl.DateTimeFormat('en-GB', {
-    timeZone: config.football.timezone || 'Africa/Addis_Ababa',
+    timeZone: 'Africa/Addis_Ababa',
     dateStyle: 'full',
     timeStyle: 'long',
   }).format(new Date());
@@ -26,7 +27,7 @@ const getHealth = (req, res) => {
     environment: config.env,
     uptimeSeconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
-    displayTimezone: config.football.timezone,
+    displayTimezone: tz,
     localTimeAddisAbaba: addisTime,
     database: {
       status: getDbStatus(),
@@ -34,6 +35,7 @@ const getHealth = (req, res) => {
     },
     modules: {
       authentication: 'ready',
+      educationCenter: 'ready',
       directMessaging: 'ready',
       channelManagement: 'ready',
       dynamicFormBuilder: 'ready',
@@ -41,11 +43,6 @@ const getHealth = (req, res) => {
         defaultProvider: config.ai.defaultProvider,
         geminiConfigured: Boolean(config.ai.geminiApiKey),
         openAiConfigured: Boolean(config.ai.openaiApiKey),
-      },
-      footballCenter: {
-        provider: config.football.provider,
-        configured: Boolean(config.football.apiKey),
-        timezone: config.football.timezone,
       },
       socialMediaIntegration: 'ready',
     },

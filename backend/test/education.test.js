@@ -424,3 +424,90 @@ test('Admin can create, inspect with answers, update, and delete Assessments', a
     server.close();
   }
 });
+
+test('Education module seeds and filters Grade 9-10, Remedial, and Freshman courses', async () => {
+  const server = app.listen(0);
+  const { port } = server.address();
+
+  try {
+    // 1. Verify Grade 9-10 courses
+    const g910Res = await fetch(
+      `http://localhost:${port}/api/education/courses?educationLevel=grade_9_10`
+    );
+    assert.strictEqual(g910Res.status, 200);
+    const g910Body = await g910Res.json();
+    assert.ok(g910Body.courses.length >= 12, 'Expected Grade 9-10 seeded courses');
+    assert.ok(g910Body.courses.some((c) => c.academicYear === 9));
+    assert.ok(g910Body.courses.some((c) => c.academicYear === 10));
+
+    // 2. Verify Remedial courses
+    const remRes = await fetch(
+      `http://localhost:${port}/api/education/courses?educationLevel=remedial`
+    );
+    assert.strictEqual(remRes.status, 200);
+    const remBody = await remRes.json();
+    assert.ok(remBody.courses.length >= 8, 'Expected Remedial seeded courses');
+    assert.ok(remBody.courses.every((c) => c.educationLevel === 'remedial'));
+
+    // 3. Verify Freshman courses
+    const frshRes = await fetch(
+      `http://localhost:${port}/api/education/courses?educationLevel=freshman`
+    );
+    assert.strictEqual(frshRes.status, 200);
+    const frshBody = await frshRes.json();
+    assert.ok(frshBody.courses.length >= 12, 'Expected Freshman seeded courses');
+    assert.ok(frshBody.courses.every((c) => c.educationLevel === 'freshman'));
+
+    // 3.5 Verify Bedo-aligned unit lessons, study guides & quizzes across tracks
+    const math09 = g910Body.courses.find((c) => c.courseCode === 'MATH0901');
+    assert.ok(math09 && Array.isArray(math09.units) && math09.units.length >= 3, 'Expected unit lessons on MATH0901');
+    assert.ok(math09.units[0].workedExample, 'Expected whiteboard worked example in unit');
+
+    const [g910ResourceRes, remAssRes, frshAssRes] = await Promise.all([
+      fetch(`http://localhost:${port}/api/education/resources?educationLevel=grade_9_10`),
+      fetch(`http://localhost:${port}/api/education/assessments?educationLevel=remedial`),
+      fetch(`http://localhost:${port}/api/education/assessments?educationLevel=freshman`),
+    ]);
+    assert.strictEqual(g910ResourceRes.status, 200);
+    assert.strictEqual(remAssRes.status, 200);
+    assert.strictEqual(frshAssRes.status, 200);
+    const g910ResourceBody = await g910ResourceRes.json();
+    const remAssBody = await remAssRes.json();
+    const frshAssBody = await frshAssRes.json();
+    assert.ok(g910ResourceBody.resources.length >= 5, 'Expected Grade 9-10 study guides');
+    assert.ok(remAssBody.assessments.length >= 3, 'Expected Remedial assessments');
+    assert.ok(frshAssBody.assessments.length >= 4, 'Expected Freshman assessments');
+
+    // 4. Admin can create & delete a Grade 10 course
+    const moeUni = await University.findOne({ shortCode: 'MOE' });
+    assert.ok(moeUni, 'MOE institution must be seeded');
+
+    const createRes = await fetch(`http://localhost:${port}/api/education/courses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Civics & Ethical Education Grade 10',
+        courseCode: 'CIV1099',
+        educationLevel: 'grade_9_10',
+        academicYear: 10,
+        semester: 1,
+        universityId: moeUni._id,
+      }),
+    });
+    assert.strictEqual(createRes.status, 201);
+    const created = await createRes.json();
+    assert.strictEqual(created.course.educationLevel, 'grade_9_10');
+    assert.strictEqual(created.course.academicYear, 10);
+
+    const delRes = await fetch(`http://localhost:${port}/api/education/courses/${created.course._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(delRes.status, 200);
+  } finally {
+    server.close();
+  }
+});

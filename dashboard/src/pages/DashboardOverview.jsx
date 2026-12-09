@@ -3,7 +3,6 @@ import { useAuth } from '../context/AuthContext';
 import {
   Database,
   Sparkles,
-  Trophy,
   Clock,
   Globe,
   ExternalLink,
@@ -50,8 +49,8 @@ const DashboardOverview = ({ health, userStats, adminStats, onNavigate }) => {
   const moduleShortcuts = [
     {
       tab: 'education',
-      title: 'CS Education Center',
-      desc: `${adminStats?.education?.courses ?? 0} courses • ${adminStats?.education?.resources ?? 0} resources`,
+      title: 'Education Center',
+      desc: `${adminStats?.education?.courses ?? 0} courses • Grade 9-10, Remedial, Freshman & CS`,
       icon: GraduationCap,
       color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
     },
@@ -83,13 +82,6 @@ const DashboardOverview = ({ health, userStats, adminStats, onNavigate }) => {
       icon: Sparkles,
       color: 'text-violet-400 bg-violet-500/10 border-violet-500/20',
     },
-    {
-      tab: 'football',
-      title: 'Football Center 2026/27',
-      desc: 'EPL, UCL & Ethiopian PL live ticker',
-      icon: Trophy,
-      color: 'text-orange-400 bg-orange-500/10 border-orange-500/20',
-    },
   ];
 
   return (
@@ -106,7 +98,7 @@ const DashboardOverview = ({ health, userStats, adminStats, onNavigate }) => {
           </h2>
           <p className="text-sm text-slate-300">
             Multilingual AI Telegram Bot administration with MongoDB Atlas synchronization,
-            Ethiopian University CS Education Center, Channel Broadcasting, and 2026/27 Football Analytics.
+            Ethiopian Education Center (Grade 9-10, Remedial, Freshman & University CS), and Channel Broadcasting.
           </p>
         </div>
       </div>
@@ -158,7 +150,7 @@ const DashboardOverview = ({ health, userStats, adminStats, onNavigate }) => {
         {/* Education & Forms Card */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 hover:border-slate-700 transition-all">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-medium text-slate-400">CS Education & Forms</span>
+            <span className="text-xs font-medium text-slate-400">Education & Forms</span>
             <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
               <Users className="h-4 w-4" />
             </div>

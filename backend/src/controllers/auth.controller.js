@@ -75,7 +75,6 @@ const telegramLogin = async (req, res, next) => {
         fullName: user.fullName,
         role: user.role,
         language: user.language,
-        favouriteClub: user.favouriteClub,
       },
     });
   } catch (error) {
@@ -180,7 +179,6 @@ const getMe = async (req, res) => {
       fullName: req.user.fullName,
       role: req.user.role,
       language: req.user.language,
-      favouriteClub: req.user.favouriteClub,
       createdAt: req.user.createdAt,
       lastActiveAt: req.user.lastActiveAt,
     },
@@ -285,12 +283,11 @@ const changePassword = async (req, res, next) => {
  */
 const updateProfile = async (req, res, next) => {
   try {
-    const { firstName, lastName, email, favouriteClub } = req.body;
+    const { firstName, lastName, email } = req.body;
 
     if (firstName !== undefined) req.user.firstName = firstName.trim();
     if (lastName !== undefined) req.user.lastName = lastName.trim();
     if (email !== undefined) req.user.email = email.toLowerCase().trim();
-    if (favouriteClub !== undefined) req.user.favouriteClub = favouriteClub.trim();
 
     await req.user.save();
 
@@ -303,7 +300,6 @@ const updateProfile = async (req, res, next) => {
         username: req.user.username,
         fullName: req.user.fullName,
         email: req.user.email,
-        favouriteClub: req.user.favouriteClub,
       },
     });
   } catch (error) {

@@ -8,6 +8,7 @@ const Question = require('../models/education/Question');
 const Project = require('../models/education/Project');
 const User = require('../models/User');
 const { seedUniversityDocuments } = require('./generateUniversityDocuments');
+const { seedFoundationalEducationData } = require('./foundationalEducationSeeds');
 
 const seedEducationData = async () => {
   try {
@@ -611,6 +612,9 @@ const seedEducationData = async () => {
 
     // Ingest authentic university & telegram documents
     await seedUniversityDocuments();
+
+    // Seed Grade 9-10, Remedial, and Freshman tracks idempotently
+    await seedFoundationalEducationData();
   } catch (err) {
     console.error('❌ [Education Sub-Seeds Error]:', err.message);
   }
