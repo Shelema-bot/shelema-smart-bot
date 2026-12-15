@@ -499,6 +499,13 @@ const handleBusinessMessageUpdate = async (ctx) => {
     return;
   }
 
+  // 6.5 Owner Presence check: if Shelema is marked 'online', never auto-reply
+  const ownerPresence = settings?.businessAutoReply?.ownerPresence || 'auto';
+  if (ownerPresence === 'online') {
+    console.log(`🟢 [Business] Owner marked online; skipping auto-reply for msg=${messageId}.`);
+    return;
+  }
+
   // 7. Verify connection is active, bot has `can_reply` permission, and auto-reply isn't paused
   if (!connection.isEnabled) {
     console.log(
@@ -572,10 +579,13 @@ const handleBusinessMessageUpdate = async (ctx) => {
   const senderName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ').trim();
   const languageHint = msg.from.language_code || '';
   const configuredDelay = settings?.businessAutoReply?.replyDelaySeconds;
-  const replyDelaySeconds =
+  const baseDelaySeconds =
     configuredDelay !== undefined && configuredDelay !== null
       ? Math.max(0, Number(configuredDelay))
       : Math.max(0, Number(config.telegram.business?.replyDelaySeconds ?? 60));
+
+  // When ownerPresence is explicitly 'offline', reply immediately; in 'auto' mode, wait the 1-min grace delay
+  const replyDelaySeconds = ownerPresence === 'offline' ? 0 : baseDelaySeconds;
 
   // Immediate reply path when delay is explicitly 0
   if (replyDelaySeconds <= 0) {
@@ -667,8 +677,15 @@ const handleBusinessMessageUpdate = async (ctx) => {
         return;
       }
       const freshSettings = await getSettingsSafe();
-      if (freshSettings?.businessAutoReply?.enabled === false) {
-        await updateLogStatusSafe(current.logDoc, { status: 'skipped_paused' });
+      if (
+        freshSettings?.businessAutoReply?.enabled === false ||
+        freshSettings?.businessAutoReply?.ownerPresence === 'online'
+      ) {
+        const statusReason =
+          freshSettings?.businessAutoReply?.ownerPresence === 'online'
+            ? 'skipped_owner_online'
+            : 'skipped_paused';
+        await updateLogStatusSafe(current.logDoc, { status: statusReason });
         return;
       }
 
@@ -791,13 +808,20 @@ const renderBusinessStatusCard = async () => {
   const connections = await BusinessConnection.find().sort({ updatedAt: -1 }).limit(5).lean();
   const envEnabled = config.telegram.business?.enabled !== false;
   const globalEnabled = envEnabled && settings?.businessAutoReply?.enabled !== false;
+  const presence = settings?.businessAutoReply?.ownerPresence || 'auto';
+  const presenceLabel =
+    presence === 'online'
+      ? '🟢 ONLINE (Auto-reply paused)'
+      : presence === 'offline'
+      ? '🔴 OFFLINE (Immediate auto-reply)'
+      : `⏳ AUTO (${settings?.businessAutoReply?.replyDelaySeconds ?? 60}s grace window)`;
 
   const lines = [
     `💼 *Telegram Business Auto-Reply Status*`,
     `━━━━━━━━━━━━━━━━━━━━━━━━━`,
     `⚡ *Global Auto-Reply:* ${globalEnabled ? '✅ ENABLED' : '⏸️ DISABLED'}`,
     !envEnabled ? `⚠️ _Disabled via TELEGRAM_BUSINESS_AUTO_REPLY_ENABLED=false_` : '',
-    `⏳ *Reply Delay:* ${settings?.businessAutoReply?.replyDelaySeconds ?? 60}s _(skips if you reply first)_`,
+    `📶 *Owner Presence:* ${presenceLabel}`,
     `👤 *Assistant Name:* ${(settings?.businessAutoReply?.ownerName || 'Shelema').replace(/[_*`\[\]]/g, ' ')}`,
     `🎭 *Personality:* ${(settings?.businessAutoReply?.personality || 'Default').slice(0, 120).replace(/[_*`\[\]]/g, ' ')}`,
     ``,
@@ -822,10 +846,15 @@ const renderBusinessStatusCard = async () => {
 
   lines.push(
     `━━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `_Use \`/autoreply on\`, \`/autoreply off\`, or customize instructions in the Web Dashboard._`
+    `_Commands: \`/online\`, \`/offline\`, \`/auto\`, \`/autoreply on|off\`_`
   );
 
   const keyboard = Markup.inlineKeyboard([
+    [
+      Markup.button.callback(presence === 'online' ? '🟢 Online ✓' : '🟢 Online', 'biz_presence_online'),
+      Markup.button.callback(presence === 'offline' ? '🔴 Offline ✓' : '🔴 Offline', 'biz_presence_offline'),
+      Markup.button.callback(presence === 'auto' ? '⏳ Auto ✓' : '⏳ Auto', 'biz_presence_auto'),
+    ],
     [
       globalEnabled
         ? Markup.button.callback('⏸️ Disable Auto-Reply', 'biz_toggle_off')
@@ -882,6 +911,46 @@ const autoReplyCommandHandler = async (ctx) => {
   return businessCommandHandler(ctx);
 };
 
+const presenceCommandHandler = async (ctx, forcedMode = null) => {
+  if (!isAdminCtx(ctx)) {
+    return ctx.reply('⛔ Access restricted. Administrator privileges required.');
+  }
+
+  const raw = (ctx.message?.text || '').trim();
+  const arg = (forcedMode || raw.split(/\s+/)[1] || '').toLowerCase();
+
+  if (!['online', 'offline', 'auto'].includes(arg)) {
+    return businessCommandHandler(ctx);
+  }
+
+  const settings = await SystemSetting.getGlobalSettings();
+  settings.businessAutoReply = settings.businessAutoReply || {};
+  settings.businessAutoReply.ownerPresence = arg;
+  await settings.save();
+
+  if (arg === 'online') {
+    for (const key of Array.from(pendingReplies.keys())) {
+      const pending = cancelPendingReplySync(key);
+      if (pending?.logDoc) {
+        await updateLogStatusSafe(pending.logDoc, { status: 'skipped_owner_online' });
+      }
+    }
+    return ctx.replyWithMarkdown(
+      '🟢 *Status set to ONLINE.*\nAutomatic replies are paused while you are online. Send `/offline` or `/auto` when you step away.'
+    );
+  }
+
+  if (arg === 'offline') {
+    return ctx.replyWithMarkdown(
+      '🔴 *Status set to OFFLINE.*\nThe bot will reply immediately in the sender’s language when messages arrive.'
+    );
+  }
+
+  return ctx.replyWithMarkdown(
+    `⏳ *Status set to AUTO (${settings.businessAutoReply.replyDelaySeconds ?? 60}s grace window).*\nThe bot waits before replying and cancels automatically if you reply first.`
+  );
+};
+
 const businessCallbackHandler = async (ctx) => {
   if (!isAdminCtx(ctx)) {
     return ctx.answerCbQuery('⛔ Admin only').catch(() => {});
@@ -896,6 +965,23 @@ const businessCallbackHandler = async (ctx) => {
     await ctx.answerCbQuery(
       data === 'biz_toggle_on' ? '✅ Business Auto-Reply enabled' : '⏸️ Business Auto-Reply disabled'
     ).catch(() => {});
+  } else if (data.startsWith('biz_presence_')) {
+    const mode = data.replace('biz_presence_', '');
+    if (['online', 'offline', 'auto'].includes(mode)) {
+      const settings = await SystemSetting.getGlobalSettings();
+      settings.businessAutoReply = settings.businessAutoReply || {};
+      settings.businessAutoReply.ownerPresence = mode;
+      await settings.save();
+      if (mode === 'online') {
+        for (const key of Array.from(pendingReplies.keys())) {
+          const pending = cancelPendingReplySync(key);
+          if (pending?.logDoc) {
+            await updateLogStatusSafe(pending.logDoc, { status: 'skipped_owner_online' });
+          }
+        }
+      }
+      await ctx.answerCbQuery(`Presence set to ${mode.toUpperCase()}`).catch(() => {});
+    }
   } else {
     await ctx.answerCbQuery('Refreshed').catch(() => {});
   }
@@ -927,6 +1013,7 @@ module.exports = {
   handleDeletedBusinessMessagesUpdate,
   businessCommandHandler,
   autoReplyCommandHandler,
+  presenceCommandHandler,
   businessCallbackHandler,
   maskConnectionId,
   __resetBusinessCachesForTest,

@@ -93,6 +93,7 @@ const {
   businessUpdateMiddleware,
   businessCommandHandler,
   autoReplyCommandHandler,
+  presenceCommandHandler,
   businessCallbackHandler,
 } = require('./handlers/business.handler');
 
@@ -235,6 +236,9 @@ const initBot = async () => {
     bot.command('addexam', requireAdmin, addExamCommandHandler);
     bot.command('business', requireAdmin, businessCommandHandler);
     bot.command('autoreply', requireAdmin, autoReplyCommandHandler);
+    bot.command('online', requireAdmin, (ctx) => presenceCommandHandler(ctx, 'online'));
+    bot.command('offline', requireAdmin, (ctx) => presenceCommandHandler(ctx, 'offline'));
+    bot.command('auto', requireAdmin, (ctx) => presenceCommandHandler(ctx, 'auto'));
 
     // 6. Student Academic Results Commands
     bot.command('result', checkResultPromptHandler);

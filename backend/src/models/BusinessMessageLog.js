@@ -33,6 +33,7 @@ const businessMessageLogSchema = new mongoose.Schema(
         'pending_delay',
         'replied',
         'cancelled_owner_replied',
+        'skipped_owner_online',
         'superseded',
         'skipped_own',
         'skipped_bot',

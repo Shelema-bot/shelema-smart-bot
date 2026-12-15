@@ -21,6 +21,7 @@ const SystemSettings = () => {
     maintenanceMode: false,
     businessAutoReply: {
       enabled: true,
+      ownerPresence: 'auto',
       ownerName: 'Shelema',
       personality: 'Warm, polite, concise, natural, and helpful personal assistant.',
       customInstructions: '',
@@ -305,6 +306,27 @@ const SystemSettings = () => {
           </label>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Owner Presence Mode</label>
+              <select
+                value={settings.businessAutoReply?.ownerPresence || 'auto'}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    businessAutoReply: {
+                      ...settings.businessAutoReply,
+                      ownerPresence: e.target.value,
+                    },
+                  })
+                }
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+              >
+                <option value="auto">⏳ Auto (Reply after delay if you don&apos;t reply)</option>
+                <option value="online">🟢 Online (Pause all auto-replies)</option>
+                <option value="offline">🔴 Offline (Auto-reply immediately)</option>
+              </select>
+            </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-slate-300">Business Owner / Display Name</label>
               <input

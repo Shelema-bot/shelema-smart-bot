@@ -420,6 +420,12 @@ const updateSystemSettings = async (req, res, next) => {
       if (typeof businessAutoReply.enabled === 'boolean') {
         settings.businessAutoReply.enabled = businessAutoReply.enabled;
       }
+      if (
+        typeof businessAutoReply.ownerPresence === 'string' &&
+        ['auto', 'online', 'offline'].includes(businessAutoReply.ownerPresence)
+      ) {
+        settings.businessAutoReply.ownerPresence = businessAutoReply.ownerPresence;
+      }
       if (typeof businessAutoReply.ownerName === 'string' && businessAutoReply.ownerName.trim()) {
         settings.businessAutoReply.ownerName = businessAutoReply.ownerName.trim().slice(0, 80);
       }

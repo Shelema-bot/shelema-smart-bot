@@ -31,6 +31,11 @@ const systemSettingSchema = new mongoose.Schema(
         type: Boolean,
         default: config.telegram.business?.enabled !== false,
       },
+      ownerPresence: {
+        type: String,
+        enum: ['auto', 'online', 'offline'],
+        default: 'auto',
+      },
       ownerName: {
         type: String,
         default: config.telegram.business?.ownerName || 'Shelema',

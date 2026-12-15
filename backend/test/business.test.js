@@ -14,6 +14,7 @@ const {
   handleBusinessConnectionUpdate,
   handleBusinessMessageUpdate,
   autoReplyCommandHandler,
+  presenceCommandHandler,
   __resetBusinessCachesForTest,
 } = require('../src/bot/handlers/business.handler');
 
@@ -46,6 +47,7 @@ beforeEach(async () => {
   const settings = await SystemSetting.getGlobalSettings();
   settings.businessAutoReply = {
     enabled: true,
+    ownerPresence: 'auto',
     ownerName: 'Shelema',
     personality: 'Polite, warm, concise assistant.',
     customInstructions: 'Office hours are Monday to Friday, 9 AM - 5 PM.',
@@ -683,4 +685,85 @@ test('Cancels pending delayed auto-reply when business owner replies manually be
     telegramMessageId: 801,
   });
   assert.strictEqual(log.status, 'cancelled_owner_replied');
+});
+
+test('/online pauses auto-replies and /offline replies immediately in sender language even with 60s delay', async () => {
+  await BusinessConnection.create({
+    connectionId: TEST_CONN_ID,
+    ownerTelegramId: String(TEST_OWNER_ID),
+    isEnabled: true,
+    canReply: true,
+  });
+
+  const settings = await SystemSetting.getGlobalSettings();
+  settings.businessAutoReply.replyDelaySeconds = 60;
+  await settings.save();
+
+  businessReplyService.generateReply = async ({ text, languageHint }) => ({
+    replyText: languageHint === 'am' ? 'ሰላም! እንዴት ልረዳዎት?' : `Answer to: ${text}`,
+    language: languageHint || 'en',
+    provider: 'mock_ai',
+  });
+
+  // 1. Set owner status to ONLINE -> must NOT reply
+  let cmdOut = '';
+  await presenceCommandHandler(
+    {
+      from: { id: TEST_OWNER_ID, username: 'shelemaagari' },
+      message: { text: '/online' },
+      replyWithMarkdown: async (t) => {
+        cmdOut = t;
+      },
+      reply: async (t) => {
+        cmdOut = t;
+      },
+    },
+    'online'
+  );
+  assert.ok(cmdOut.includes('ONLINE'));
+
+  const ctxWhileOnline = createMockBusinessCtx({
+    update_id: 90,
+    business_message: {
+      message_id: 901,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe', language_code: 'am' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'ሰላም ነህ?',
+    },
+  });
+  await handleBusinessMessageUpdate(ctxWhileOnline);
+  assert.strictEqual(ctxWhileOnline.sentMessages.length, 0, 'Must NOT reply when ownerPresence is online');
+
+  // 2. Set owner status to OFFLINE -> must reply immediately in sender language without 60s delay
+  await presenceCommandHandler(
+    {
+      from: { id: TEST_OWNER_ID, username: 'shelemaagari' },
+      message: { text: '/offline' },
+      replyWithMarkdown: async (t) => {
+        cmdOut = t;
+      },
+      reply: async (t) => {
+        cmdOut = t;
+      },
+    },
+    'offline'
+  );
+  assert.ok(cmdOut.includes('OFFLINE'));
+
+  const ctxWhileOffline = createMockBusinessCtx({
+    update_id: 91,
+    business_message: {
+      message_id: 902,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe', language_code: 'am' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'ሰላም ነህ?',
+    },
+  });
+  await handleBusinessMessageUpdate(ctxWhileOffline);
+  assert.strictEqual(ctxWhileOffline.sentMessages.length, 1, 'Must reply immediately when ownerPresence is offline');
+  assert.ok(ctxWhileOffline.sentMessages[0].text.includes('ሰላም'));
 });
