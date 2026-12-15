@@ -42,6 +42,7 @@ app.get('/telegram-webhook', async (req, res) => {
     service: 'Shelema Smart Bot Telegram Webhook Endpoint',
     botInitialized: Boolean(bot),
     botUsername: bot?.botInfo?.username || 'ShelemaSmartBot',
+    businessUpdatesSupported: true,
     webhookInfo,
     timestamp: new Date().toISOString(),
   });
@@ -60,6 +61,15 @@ app.post('/api/bot/sync-webhook', async (req, res) => {
 
 // POST to receive updates from Telegram servers
 app.post('/telegram-webhook', async (req, res) => {
+  // Optional Telegram webhook secret token validation when TELEGRAM_WEBHOOK_SECRET is configured
+  if (config.telegram.webhookSecret) {
+    const incomingSecret = req.get('X-Telegram-Bot-Api-Secret-Token') || '';
+    if (incomingSecret !== config.telegram.webhookSecret) {
+      console.warn('🛡️ [Telegram Webhook] Rejected request with invalid secret token.');
+      return res.status(401).send('Unauthorized');
+    }
+  }
+
   const update = req.body;
   if (!update || typeof update !== 'object') {
     return res.status(200).send('OK (Empty payload)');
@@ -68,17 +78,27 @@ app.post('/telegram-webhook', async (req, res) => {
   const updateId = update.update_id || 'unknown';
   const updateType = Object.keys(update).find((k) => k !== 'update_id') || 'unknown';
 
+  // Privacy-safe update logging: never log private message bodies or credentials
   let detail = '';
-  if (update.message) {
-    const from = update.message.from?.username
-      ? `@${update.message.from.username}`
-      : (update.message.from?.first_name || update.message.from?.id || 'User');
-    detail = `from ${from}: "${update.message.text || '[Media/Action]'}"`;
+  if (update.business_connection) {
+    const connId = String(update.business_connection.id || '');
+    const masked = connId.length > 8 ? `${connId.slice(0, 4)}...${connId.slice(-4)}` : connId;
+    detail = `conn=${masked} enabled=${Boolean(update.business_connection.is_enabled)}`;
+  } else if (update.business_message) {
+    const connId = String(update.business_message.business_connection_id || '');
+    const masked = connId.length > 8 ? `${connId.slice(0, 4)}...${connId.slice(-4)}` : connId;
+    detail = `conn=${masked} chat=${update.business_message.chat?.id || 'unknown'} msg=${update.business_message.message_id || 'unknown'}`;
+  } else if (update.edited_business_message) {
+    detail = `chat=${update.edited_business_message.chat?.id || 'unknown'} msg=${update.edited_business_message.message_id || 'unknown'}`;
+  } else if (update.message) {
+    const fromId = update.message.from?.id || 'User';
+    const isCommand = typeof update.message.text === 'string' && update.message.text.startsWith('/');
+    detail = isCommand
+      ? `from=${fromId} cmd=${update.message.text.split(/\s+/)[0]}`
+      : `from=${fromId} chat=${update.message.chat?.id || 'unknown'}`;
   } else if (update.callback_query) {
-    const from = update.callback_query.from?.username
-      ? `@${update.callback_query.from.username}`
-      : (update.callback_query.from?.first_name || update.callback_query.from?.id || 'User');
-    detail = `callback from ${from}: "${update.callback_query.data}"`;
+    const fromId = update.callback_query.from?.id || 'User';
+    detail = `callback from=${fromId} action=${update.callback_query.data || ''}`;
   }
 
   console.log(`📩 [Telegram Webhook] Update #${updateId} [${updateType}] ${detail}`);

@@ -5,6 +5,14 @@ const dotenv = require('dotenv');
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
+const parseAllowedOwnerIds = () => {
+  const raw = process.env.TELEGRAM_BUSINESS_OWNER_IDS || process.env.ADMIN_TELEGRAM_ID || '';
+  return raw
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id && id !== 'your_telegram_user_id');
+};
+
 const config = {
   env: process.env.NODE_ENV || 'development',
   port: parseInt(process.env.PORT, 10) || 5000,
@@ -15,8 +23,18 @@ const config = {
   telegram: {
     botToken: process.env.TELEGRAM_BOT_TOKEN || '',
     webhookUrl: process.env.TELEGRAM_WEBHOOK_URL || '',
+    webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET || '',
     defaultLanguage: process.env.DEFAULT_BOT_LANGUAGE || 'en',
     supportedLanguages: ['om', 'am', 'en'], // 1. Afaan Oromo, 2. Amharic, 3. English
+    business: {
+      enabled: process.env.TELEGRAM_BUSINESS_AUTO_REPLY_ENABLED !== 'false',
+      allowedOwnerIds: parseAllowedOwnerIds(),
+      ownerName: process.env.TELEGRAM_BUSINESS_OWNER_NAME || 'Shelema',
+      personality:
+        process.env.TELEGRAM_BUSINESS_PERSONALITY ||
+        'Warm, polite, concise, natural, and helpful personal assistant.',
+      customInstructions: process.env.TELEGRAM_BUSINESS_INSTRUCTIONS || '',
+    },
   },
   auth: {
     jwtSecret: process.env.JWT_SECRET || 'shelema_smart_bot_dev_secret_key_change_me',

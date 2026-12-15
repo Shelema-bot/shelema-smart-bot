@@ -8,6 +8,16 @@ const { formatDateET } = require('../../utils/timeLogger');
  * while ensuring administrators and platform owners have uninterrupted access to the Admin Panel.
  */
 const authGateMiddleware = async (ctx, next) => {
+  // Never gate Telegram Business updates; they are handled exclusively by businessUpdateMiddleware
+  if (
+    ctx.update?.business_connection ||
+    ctx.update?.business_message ||
+    ctx.update?.edited_business_message ||
+    ctx.update?.deleted_business_messages
+  ) {
+    return;
+  }
+
   // Ignore channel posts or broadcast channels where bot cannot reply without admin rights
   if (ctx.channelPost || ctx.chat?.type === 'channel') {
     return;

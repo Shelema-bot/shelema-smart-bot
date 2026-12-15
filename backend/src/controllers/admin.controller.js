@@ -8,6 +8,7 @@ const Course = require('../models/education/Course');
 const University = require('../models/education/University');
 const Conversation = require('../models/messaging/Conversation');
 const SystemSetting = require('../models/SystemSetting');
+const BusinessConnection = require('../models/BusinessConnection');
 const aiTutorService = require('../services/aiTutor.service');
 
 /**
@@ -356,15 +357,25 @@ const createUserByAdmin = async (req, res, next) => {
  */
 const getSystemSettings = async (req, res, next) => {
   try {
-    const settings = await SystemSetting.getGlobalSettings();
+    const [settings, businessConnections] = await Promise.all([
+      SystemSetting.getGlobalSettings(),
+      BusinessConnection.find()
+        .select(
+          'connectionId ownerTelegramId ownerUsername ownerFirstName ownerLastName isEnabled canReply autoReplyEnabled totalMessagesReceived totalRepliesSent lastActivityAt lastError connectedAt disconnectedAt'
+        )
+        .sort({ updatedAt: -1 })
+        .lean(),
+    ]);
     res.status(200).json({
       status: 'ok',
       settings,
+      businessConnections,
       runtime: {
         environment: config.env,
         botTokenConfigured: Boolean(config.telegram.botToken),
         webhookUrl: config.telegram.webhookUrl || '',
         connectionMode: config.telegram.webhookUrl ? 'webhook' : 'polling',
+        businessEnvEnabled: config.telegram.business?.enabled !== false,
         geminiConfigured: Boolean(config.ai.geminiApiKey),
         geminiModel: aiTutorService.modelName || config.ai.geminiModel,
         openaiConfigured: Boolean(config.ai.openaiApiKey),
@@ -388,6 +399,7 @@ const updateSystemSettings = async (req, res, next) => {
       aiProvider,
       displayTimezone,
       maintenanceMode,
+      businessAutoReply,
       socialLinks,
     } = req.body;
 
@@ -402,6 +414,33 @@ const updateSystemSettings = async (req, res, next) => {
     }
     if (typeof maintenanceMode === 'boolean') {
       settings.maintenanceMode = maintenanceMode;
+    }
+    if (businessAutoReply && typeof businessAutoReply === 'object') {
+      if (!settings.businessAutoReply) settings.businessAutoReply = {};
+      if (typeof businessAutoReply.enabled === 'boolean') {
+        settings.businessAutoReply.enabled = businessAutoReply.enabled;
+      }
+      if (typeof businessAutoReply.ownerName === 'string' && businessAutoReply.ownerName.trim()) {
+        settings.businessAutoReply.ownerName = businessAutoReply.ownerName.trim().slice(0, 80);
+      }
+      if (typeof businessAutoReply.personality === 'string') {
+        settings.businessAutoReply.personality = businessAutoReply.personality.trim().slice(0, 500);
+      }
+      if (typeof businessAutoReply.customInstructions === 'string') {
+        settings.businessAutoReply.customInstructions = businessAutoReply.customInstructions.trim().slice(0, 2000);
+      }
+      if (businessAutoReply.cooldownSeconds !== undefined) {
+        const cd = Number(businessAutoReply.cooldownSeconds);
+        if (!Number.isNaN(cd) && cd >= 0 && cd <= 300) {
+          settings.businessAutoReply.cooldownSeconds = cd;
+        }
+      }
+      if (businessAutoReply.maxRepliesPerMinute !== undefined) {
+        const rpm = Number(businessAutoReply.maxRepliesPerMinute);
+        if (!Number.isNaN(rpm) && rpm >= 1 && rpm <= 60) {
+          settings.businessAutoReply.maxRepliesPerMinute = rpm;
+        }
+      }
     }
     if (socialLinks && typeof socialLinks === 'object') {
       const allowedKeys = [
@@ -472,6 +511,62 @@ const draftAiContent = async (req, res, next) => {
   }
 };
 
+/**
+ * Get Telegram Business connections and auto-reply settings
+ * GET /api/admin/business
+ */
+const getBusinessStatus = async (req, res, next) => {
+  try {
+    const [settings, connections] = await Promise.all([
+      SystemSetting.getGlobalSettings(),
+      BusinessConnection.find()
+        .select(
+          'connectionId ownerTelegramId ownerUsername ownerFirstName ownerLastName isEnabled canReply autoReplyEnabled totalMessagesReceived totalRepliesSent lastActivityAt lastError connectedAt disconnectedAt'
+        )
+        .sort({ updatedAt: -1 })
+        .lean(),
+    ]);
+
+    res.status(200).json({
+      status: 'ok',
+      envEnabled: config.telegram.business?.enabled !== false,
+      businessAutoReply: settings.businessAutoReply,
+      connections,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Toggle per-connection auto-reply state
+ * PATCH /api/admin/business/connections/:connectionId
+ */
+const updateBusinessConnection = async (req, res, next) => {
+  try {
+    const { connectionId } = req.params;
+    const { autoReplyEnabled } = req.body;
+
+    const conn = await BusinessConnection.findOne({ connectionId });
+    if (!conn) {
+      return res.status(404).json({ status: 'error', message: 'Business connection not found.' });
+    }
+
+    if (typeof autoReplyEnabled === 'boolean') {
+      conn.autoReplyEnabled = autoReplyEnabled;
+      await conn.save();
+    }
+
+    res.status(200).json({
+      status: 'ok',
+      message: `Business connection auto-reply ${conn.autoReplyEnabled ? 'enabled' : 'paused'}.`,
+      connection: conn,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getAdminStats,
   uploadDocumentResource,
@@ -481,5 +576,7 @@ module.exports = {
   createUserByAdmin,
   getSystemSettings,
   updateSystemSettings,
+  getBusinessStatus,
+  updateBusinessConnection,
   draftAiContent,
 };

@@ -8,6 +8,8 @@ const {
   createUserByAdmin,
   getSystemSettings,
   updateSystemSettings,
+  getBusinessStatus,
+  updateBusinessConnection,
   draftAiContent,
 } = require('../controllers/admin.controller');
 const { protect, authorize } = require('../middlewares/auth.middleware');
@@ -26,6 +28,8 @@ router.put('/users/:identifier/role', changeUserRole);
 router.put('/users/:identifier/status', toggleUserStatus);
 router.get('/settings', getSystemSettings);
 router.put('/settings', updateSystemSettings);
+router.get('/business', getBusinessStatus);
+router.patch('/business/connections/:connectionId', updateBusinessConnection);
 router.post('/ai/draft', draftAiContent);
 
 module.exports = router;

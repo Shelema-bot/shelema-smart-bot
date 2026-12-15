@@ -26,6 +26,38 @@ const systemSettingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    businessAutoReply: {
+      enabled: {
+        type: Boolean,
+        default: config.telegram.business?.enabled !== false,
+      },
+      ownerName: {
+        type: String,
+        default: config.telegram.business?.ownerName || 'Shelema',
+      },
+      personality: {
+        type: String,
+        default:
+          config.telegram.business?.personality ||
+          'Warm, polite, concise, natural, and helpful personal assistant.',
+      },
+      customInstructions: {
+        type: String,
+        default: config.telegram.business?.customInstructions || '',
+      },
+      cooldownSeconds: {
+        type: Number,
+        default: 2,
+        min: 0,
+        max: 300,
+      },
+      maxRepliesPerMinute: {
+        type: Number,
+        default: 10,
+        min: 1,
+        max: 60,
+      },
+    },
     socialLinks: {
       portfolioUrl: {
         type: String,

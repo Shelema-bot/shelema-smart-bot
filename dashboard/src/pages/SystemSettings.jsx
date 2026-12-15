@@ -19,7 +19,16 @@ const SystemSettings = () => {
     aiProvider: 'gemini',
     displayTimezone: 'America/New_York',
     maintenanceMode: false,
+    businessAutoReply: {
+      enabled: true,
+      ownerName: 'Shelema',
+      personality: 'Warm, polite, concise, natural, and helpful personal assistant.',
+      customInstructions: '',
+      cooldownSeconds: 2,
+      maxRepliesPerMinute: 10,
+    },
   });
+  const [businessConnections, setBusinessConnections] = useState([]);
   const [runtime, setRuntime] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -37,7 +46,17 @@ const SystemSettings = () => {
     try {
       const res = await api.get('/admin/settings');
       if (res.data?.settings) {
-        setSettings((prev) => ({ ...prev, ...res.data.settings }));
+        setSettings((prev) => ({
+          ...prev,
+          ...res.data.settings,
+          businessAutoReply: {
+            ...prev.businessAutoReply,
+            ...(res.data.settings.businessAutoReply || {}),
+          },
+        }));
+      }
+      if (Array.isArray(res.data?.businessConnections)) {
+        setBusinessConnections(res.data.businessConnections);
       }
       if (res.data?.runtime) {
         setRuntime(res.data.runtime);
@@ -60,7 +79,17 @@ const SystemSettings = () => {
     try {
       const res = await api.put('/admin/settings', settings);
       if (res.data?.settings) {
-        setSettings((prev) => ({ ...prev, ...res.data.settings }));
+        setSettings((prev) => ({
+          ...prev,
+          ...res.data.settings,
+          businessAutoReply: {
+            ...prev.businessAutoReply,
+            ...(res.data.settings.businessAutoReply || {}),
+          },
+        }));
+      }
+      if (Array.isArray(res.data?.businessConnections)) {
+        setBusinessConnections(res.data.businessConnections);
       }
       showToast('System configuration saved to MongoDB Atlas!');
     } catch (err) {
@@ -227,6 +256,186 @@ const SystemSettings = () => {
               <option value="UTC">UTC (Universal Coordinated Time)</option>
             </select>
           </div>
+        </div>
+
+        {/* Telegram Business Auto-Reply Settings */}
+        <div className="pt-4 border-t border-slate-800 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-white">Telegram Business Auto-Reply</h2>
+              <p className="text-[11px] text-slate-400">
+                Automatically reply to incoming private messages on your connected Telegram Business account.
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold self-start sm:self-auto ${
+                settings.businessAutoReply?.enabled !== false && runtime?.businessEnvEnabled !== false
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+              }`}
+            >
+              {settings.businessAutoReply?.enabled !== false && runtime?.businessEnvEnabled !== false
+                ? 'Auto-Reply Active'
+                : 'Auto-Reply Disabled'}
+            </span>
+          </div>
+
+          <label className="flex items-center justify-between p-4 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+            <div>
+              <div className="text-xs font-semibold text-white">Enable Telegram Business Automatic Replies</div>
+              <div className="text-[11px] text-slate-400">
+                Turn off anytime to pause automatic replies without disconnecting Telegram Business.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.businessAutoReply?.enabled !== false}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  businessAutoReply: {
+                    ...settings.businessAutoReply,
+                    enabled: e.target.checked,
+                  },
+                })
+              }
+              className="h-4 w-4 rounded border-slate-700 bg-slate-900 text-indigo-600"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Business Owner / Display Name</label>
+              <input
+                type="text"
+                value={settings.businessAutoReply?.ownerName || ''}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    businessAutoReply: {
+                      ...settings.businessAutoReply,
+                      ownerName: e.target.value,
+                    },
+                  })
+                }
+                placeholder="Shelema"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Cooldown (sec)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={300}
+                  value={settings.businessAutoReply?.cooldownSeconds ?? 2}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      businessAutoReply: {
+                        ...settings.businessAutoReply,
+                        cooldownSeconds: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Max Replies / Min</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={settings.businessAutoReply?.maxRepliesPerMinute ?? 10}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      businessAutoReply: {
+                        ...settings.businessAutoReply,
+                        maxRepliesPerMinute: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">Personality & Reply Tone</label>
+            <textarea
+              rows={2}
+              value={settings.businessAutoReply?.personality || ''}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  businessAutoReply: {
+                    ...settings.businessAutoReply,
+                    personality: e.target.value,
+                  },
+                })
+              }
+              placeholder="Warm, polite, concise, natural, and helpful personal assistant."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-300">
+              Custom Business Instructions & Verified Info (optional)
+            </label>
+            <textarea
+              rows={3}
+              value={settings.businessAutoReply?.customInstructions || ''}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  businessAutoReply: {
+                    ...settings.businessAutoReply,
+                    customInstructions: e.target.value,
+                  },
+                })
+              }
+              placeholder="E.g. Office hours, services offered, how to reach Shelema urgently, languages spoken..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {businessConnections.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <div className="text-xs font-semibold text-slate-300">Connected Business Accounts</div>
+              <div className="grid grid-cols-1 gap-2">
+                {businessConnections.map((conn) => (
+                  <div
+                    key={conn.connectionId}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-white">
+                        {conn.ownerFirstName || 'Owner'} {conn.ownerUsername ? `(@${conn.ownerUsername})` : ''}
+                      </span>
+                      <span className="text-slate-400 ml-2">ID: {conn.ownerTelegramId}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className={conn.isEnabled ? 'text-emerald-400' : 'text-rose-400'}>
+                        {conn.isEnabled ? 'Connected' : 'Disconnected'}
+                      </span>
+                      <span className="text-slate-600">•</span>
+                      <span className={conn.canReply ? 'text-sky-400' : 'text-amber-400'}>
+                        {conn.canReply ? 'can_reply: yes' : 'can_reply: no'}
+                      </span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-slate-400">Replies: {conn.totalRepliesSent || 0}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Toggle switches */}

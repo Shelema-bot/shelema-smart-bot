@@ -89,6 +89,29 @@ const {
   resultCancelHandler,
   resultQueryTextHandler,
 } = require('./handlers/result.handler');
+const {
+  businessUpdateMiddleware,
+  businessCommandHandler,
+  autoReplyCommandHandler,
+  businessCallbackHandler,
+} = require('./handlers/business.handler');
+
+const TELEGRAM_ALLOWED_UPDATES = [
+  'message',
+  'edited_message',
+  'channel_post',
+  'edited_channel_post',
+  'business_connection',
+  'business_message',
+  'edited_business_message',
+  'deleted_business_messages',
+  'callback_query',
+  'inline_query',
+  'chosen_inline_result',
+  'my_chat_member',
+  'chat_member',
+  'chat_join_request',
+];
 
 let bot = null;
 
@@ -101,6 +124,11 @@ const initBot = async () => {
 
   try {
     bot = new Telegraf(config.telegram.botToken);
+
+    // 0. Telegram Business updates (business_connection, business_message, etc.)
+    // Handled before student session/auth-gate middleware so external business contacts
+    // receive direct business replies and are never routed into the student auth gate.
+    bot.use(businessUpdateMiddleware);
 
     // 1. Telegraf built-in in-memory session middleware
     bot.use(session());
@@ -205,6 +233,8 @@ const initBot = async () => {
     bot.command('addvideo', requireAdmin, addVideoCommandHandler);
     bot.command('uploaddoc', requireAdmin, uploadDocCommandHandler);
     bot.command('addexam', requireAdmin, addExamCommandHandler);
+    bot.command('business', requireAdmin, businessCommandHandler);
+    bot.command('autoreply', requireAdmin, autoReplyCommandHandler);
 
     // 6. Student Academic Results Commands
     bot.command('result', checkResultPromptHandler);
@@ -242,6 +272,7 @@ const initBot = async () => {
     bot.action(/^auth_/, authActionHandler);
     bot.action(/^lang_(om|am|en)$/, languageCallbackHandler);
     bot.action(/^edu_/, educationCallbackHandler);
+    bot.action(/^biz_/, businessCallbackHandler);
 
     // 9.5 Conversational Text Pre-Interceptor (prioritizes active multi-step wizards before bot.hears regex)
     bot.use(async (ctx, next) => {
@@ -464,10 +495,15 @@ const initBot = async () => {
       console.log(`📡 [Telegram Bot] Configuring Webhook mode: ${webhookEndpoint}`);
       try {
         bot.botInfo = await bot.telegram.getMe();
-        await bot.telegram.setWebhook(webhookEndpoint, {
+        const webhookOpts = {
           drop_pending_updates: false,
-        });
-        console.log(`✅ [Telegram Bot] Webhook successfully registered for @${bot.botInfo?.username} with Telegram servers.`);
+          allowed_updates: TELEGRAM_ALLOWED_UPDATES,
+        };
+        if (config.telegram.webhookSecret) {
+          webhookOpts.secret_token = config.telegram.webhookSecret;
+        }
+        await bot.telegram.setWebhook(webhookEndpoint, webhookOpts);
+        console.log(`✅ [Telegram Bot] Webhook successfully registered for @${bot.botInfo?.username} with Telegram Business updates enabled.`);
       } catch (webhookErr) {
         console.error(`❌ [Telegram Bot] Failed to register webhook:`, webhookErr.message);
       }
@@ -484,9 +520,10 @@ const initBot = async () => {
         .launch(
           {
             dropPendingUpdates: false,
+            allowedUpdates: TELEGRAM_ALLOWED_UPDATES,
           },
           () => {
-            console.log(`🤖 [Telegram Bot] Long-polling successfully launched for @${bot.botInfo?.username || 'bot'} and listening for updates.`);
+            console.log(`🤖 [Telegram Bot] Long-polling successfully launched for @${bot.botInfo?.username || 'bot'} (Telegram Business updates enabled).`);
           }
         )
         .catch((err) => {
@@ -510,7 +547,14 @@ const syncWebhook = async (targetUrl) => {
   if (!endpoint.endsWith('/telegram-webhook')) {
     endpoint = `${endpoint.replace(/\/$/, '')}/telegram-webhook`;
   }
-  await bot.telegram.setWebhook(endpoint, { drop_pending_updates: false });
+  const webhookOpts = {
+    drop_pending_updates: false,
+    allowed_updates: TELEGRAM_ALLOWED_UPDATES,
+  };
+  if (config.telegram.webhookSecret) {
+    webhookOpts.secret_token = config.telegram.webhookSecret;
+  }
+  await bot.telegram.setWebhook(endpoint, webhookOpts);
   const info = await bot.telegram.getWebhookInfo();
   return { success: true, endpoint, info };
 };
@@ -530,4 +574,5 @@ module.exports = {
   getBot,
   syncWebhook,
   stopBot,
+  TELEGRAM_ALLOWED_UPDATES,
 };
