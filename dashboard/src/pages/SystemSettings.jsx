@@ -25,6 +25,7 @@ const SystemSettings = () => {
       personality: 'Warm, polite, concise, natural, and helpful personal assistant.',
       customInstructions: '',
       cooldownSeconds: 2,
+      replyDelaySeconds: 60,
       maxRepliesPerMinute: 10,
     },
   });
@@ -323,7 +324,26 @@ const SystemSettings = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Reply Delay (sec)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={3600}
+                  value={settings.businessAutoReply?.replyDelaySeconds ?? 60}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      businessAutoReply: {
+                        ...settings.businessAutoReply,
+                        replyDelaySeconds: Number(e.target.value),
+                      },
+                    })
+                  }
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-300">Cooldown (sec)</label>
                 <input
@@ -344,7 +364,7 @@ const SystemSettings = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Max Replies / Min</label>
+                <label className="text-xs font-medium text-slate-300">Max / Min</label>
                 <input
                   type="number"
                   min={1}

@@ -34,6 +34,10 @@ const config = {
         process.env.TELEGRAM_BUSINESS_PERSONALITY ||
         'Warm, polite, concise, natural, and helpful personal assistant.',
       customInstructions: process.env.TELEGRAM_BUSINESS_INSTRUCTIONS || '',
+      replyDelaySeconds: (() => {
+        const parsed = Number(process.env.TELEGRAM_BUSINESS_REPLY_DELAY_SECONDS);
+        return !Number.isNaN(parsed) && parsed >= 0 ? parsed : 60;
+      })(),
     },
   },
   auth: {

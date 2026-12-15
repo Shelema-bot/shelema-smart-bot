@@ -51,6 +51,12 @@ const systemSettingSchema = new mongoose.Schema(
         min: 0,
         max: 300,
       },
+      replyDelaySeconds: {
+        type: Number,
+        default: config.telegram.business?.replyDelaySeconds ?? 60,
+        min: 0,
+        max: 3600,
+      },
       maxRepliesPerMinute: {
         type: Number,
         default: 10,

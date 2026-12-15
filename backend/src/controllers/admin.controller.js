@@ -435,6 +435,12 @@ const updateSystemSettings = async (req, res, next) => {
           settings.businessAutoReply.cooldownSeconds = cd;
         }
       }
+      if (businessAutoReply.replyDelaySeconds !== undefined) {
+        const delay = Number(businessAutoReply.replyDelaySeconds);
+        if (!Number.isNaN(delay) && delay >= 0 && delay <= 3600) {
+          settings.businessAutoReply.replyDelaySeconds = delay;
+        }
+      }
       if (businessAutoReply.maxRepliesPerMinute !== undefined) {
         const rpm = Number(businessAutoReply.maxRepliesPerMinute);
         if (!Number.isNaN(rpm) && rpm >= 1 && rpm <= 60) {

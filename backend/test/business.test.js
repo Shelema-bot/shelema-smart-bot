@@ -6,6 +6,7 @@ const config = require('../src/config/env');
 const app = require('../src/app');
 const BusinessConnection = require('../src/models/BusinessConnection');
 const BusinessMessageLog = require('../src/models/BusinessMessageLog');
+const BusinessChatState = require('../src/models/BusinessChatState');
 const SystemSetting = require('../src/models/SystemSetting');
 const businessReplyService = require('../src/services/businessReply.service');
 const {
@@ -40,6 +41,7 @@ beforeEach(async () => {
 
   await BusinessConnection.deleteMany({ connectionId: { $regex: /^bc_test_/ } });
   await BusinessMessageLog.deleteMany({ businessConnectionId: { $regex: /^bc_test_/ } });
+  await BusinessChatState.deleteMany({ businessConnectionId: { $regex: /^bc_test_/ } });
 
   const settings = await SystemSetting.getGlobalSettings();
   settings.businessAutoReply = {
@@ -48,16 +50,19 @@ beforeEach(async () => {
     personality: 'Polite, warm, concise assistant.',
     customInstructions: 'Office hours are Monday to Friday, 9 AM - 5 PM.',
     cooldownSeconds: 0,
+    replyDelaySeconds: 0,
     maxRepliesPerMinute: 10,
   };
   await settings.save();
 });
 
 after(async () => {
+  __resetBusinessCachesForTest();
   config.telegram.business.allowedOwnerIds = originalAllowedOwners || [];
   businessReplyService.generateReply = originalGenerateReply;
   await BusinessConnection.deleteMany({ connectionId: { $regex: /^bc_test_/ } });
   await BusinessMessageLog.deleteMany({ businessConnectionId: { $regex: /^bc_test_/ } });
+  await BusinessChatState.deleteMany({ businessConnectionId: { $regex: /^bc_test_/ } });
 
   if (originalSettingSnapshot) {
     await SystemSetting.findOneAndUpdate(
@@ -554,4 +559,128 @@ test('POST /telegram-webhook processes business_message safely without logging p
     console.log = origLog;
     server.close();
   }
+});
+
+test('Default reply delay is 60 seconds (1 minute) and delayed auto-reply fires only if owner does not reply in time', async () => {
+  assert.strictEqual(config.telegram.business.replyDelaySeconds, 60);
+
+  await BusinessConnection.create({
+    connectionId: TEST_CONN_ID,
+    ownerTelegramId: String(TEST_OWNER_ID),
+    isEnabled: true,
+    canReply: true,
+  });
+
+  const settings = await SystemSetting.getGlobalSettings();
+  settings.businessAutoReply.replyDelaySeconds = 0.8; // 800ms test window
+  await settings.save();
+
+  let generatedPromptText = '';
+  businessReplyService.generateReply = async ({ text }) => {
+    generatedPromptText = text;
+    return {
+      replyText: 'Delayed auto-reply after grace window.',
+      language: 'en',
+      provider: 'mock_ai',
+    };
+  };
+
+  // Customer sends two messages before the delay expires
+  const ctx1 = createMockBusinessCtx({
+    update_id: 70,
+    business_message: {
+      message_id: 701,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'Hello Shelema',
+    },
+  });
+  await handleBusinessMessageUpdate(ctx1);
+  assert.strictEqual(ctx1.sentMessages.length, 0, 'Must NOT reply immediately during delay window');
+
+  const ctx2 = createMockBusinessCtx({
+    update_id: 71,
+    business_message: {
+      message_id: 702,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'Are you available?',
+    },
+  });
+  await handleBusinessMessageUpdate(ctx2);
+  assert.strictEqual(ctx2.sentMessages.length, 0, 'Must still wait for delay window');
+
+  // Wait past 800ms grace period + MongoDB Atlas reply roundtrip -> should send ONE combined reply
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  assert.strictEqual(ctx2.sentMessages.length, 1, 'Must send one auto-reply after delay when owner did not reply');
+  assert.ok(generatedPromptText.includes('Hello Shelema'));
+  assert.ok(generatedPromptText.includes('Are you available?'));
+  assert.strictEqual(ctx2.sentMessages[0].extra.reply_parameters?.message_id, 702);
+});
+
+test('Cancels pending delayed auto-reply when business owner replies manually before 1 minute', async () => {
+  await BusinessConnection.create({
+    connectionId: TEST_CONN_ID,
+    ownerTelegramId: String(TEST_OWNER_ID),
+    isEnabled: true,
+    canReply: true,
+  });
+
+  const settings = await SystemSetting.getGlobalSettings();
+  settings.businessAutoReply.replyDelaySeconds = 0.8; // 800ms test window
+  await settings.save();
+
+  businessReplyService.generateReply = async () => ({
+    replyText: 'Should NOT be sent because owner replied!',
+    language: 'en',
+    provider: 'mock_ai',
+  });
+
+  // 1. Customer sends message
+  const ctxCustomer = createMockBusinessCtx({
+    update_id: 80,
+    business_message: {
+      message_id: 801,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'Can we talk?',
+    },
+  });
+  await handleBusinessMessageUpdate(ctxCustomer);
+  assert.strictEqual(ctxCustomer.sentMessages.length, 0);
+
+  // 2. Owner replies manually within 50ms (before the delay window finishes)
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const ctxOwnerReply = createMockBusinessCtx({
+    update_id: 81,
+    business_message: {
+      message_id: 802,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_OWNER_ID, is_bot: false, first_name: 'Shelema' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'Yes, I am here now!',
+    },
+  });
+  await handleBusinessMessageUpdate(ctxOwnerReply);
+
+  // 3. Wait well past the 800ms delay window -> bot MUST stay silent
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.strictEqual(
+    ctxCustomer.sentMessages.length,
+    0,
+    'Auto-reply must be cancelled if owner replied before the grace window ended'
+  );
+
+  const log = await BusinessMessageLog.findOne({
+    businessConnectionId: TEST_CONN_ID,
+    telegramMessageId: 801,
+  });
+  assert.strictEqual(log.status, 'cancelled_owner_replied');
 });

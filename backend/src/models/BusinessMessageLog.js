@@ -30,7 +30,10 @@ const businessMessageLogSchema = new mongoose.Schema(
       type: String,
       enum: [
         'processing',
+        'pending_delay',
         'replied',
+        'cancelled_owner_replied',
+        'superseded',
         'skipped_own',
         'skipped_bot',
         'skipped_disabled',

@@ -2,6 +2,7 @@ const { Markup } = require('telegraf');
 const config = require('../../config/env');
 const BusinessConnection = require('../../models/BusinessConnection');
 const BusinessMessageLog = require('../../models/BusinessMessageLog');
+const BusinessChatState = require('../../models/BusinessChatState');
 const SystemSetting = require('../../models/SystemSetting');
 const businessReplyService = require('../../services/businessReply.service');
 
@@ -10,6 +11,9 @@ const IN_MEMORY_MSG_TTL_MS = 10 * 60 * 1000;
 const processedMessageKeys = new Map(); // `${connId}:${chatId}:${msgId}` -> timestamp
 const recentBotSentMsgIds = new Map(); // `${connId}:${chatId}:${msgId}` -> timestamp
 const chatRateLimitMap = new Map(); // `${connId}:${chatId}` -> { timestamps: number[], lastReplyAt: number }
+const pendingReplies = new Map(); // `${connId}:${chatId}` -> pending delayed reply state
+const lastOwnerReplyMap = new Map(); // `${connId}:${chatId}` -> timestamp (ms)
+const connectionOwnerMap = new Map(); // connectionId -> ownerTelegramId (sync fast-path)
 
 const SERVICE_MESSAGE_FIELDS = [
   'new_chat_members',
@@ -78,9 +82,162 @@ const getSettingsSafe = async () => {
         personality: config.telegram.business?.personality,
         customInstructions: config.telegram.business?.customInstructions || '',
         cooldownSeconds: 2,
+        replyDelaySeconds: config.telegram.business?.replyDelaySeconds ?? 60,
         maxRepliesPerMinute: 10,
       },
     };
+  }
+};
+
+const cancelPendingReplySync = (chatKey) => {
+  const pending = pendingReplies.get(chatKey);
+  if (!pending) return null;
+  clearTimeout(pending.timer);
+  pendingReplies.delete(chatKey);
+  return pending;
+};
+
+/**
+ * Record a manual reply by the Telegram Business account owner and cancel any
+ * pending delayed auto-reply for that chat so the bot stays silent when the human replies first.
+ */
+const recordOwnerManualReply = async (connectionId, chatId, msgDateSec = null, preCancelledPending = null) => {
+  const chatKey = `${connectionId}:${chatId}`;
+  const now = Date.now();
+  const msgTimestampMs = msgDateSec ? Number(msgDateSec) * 1000 : 0;
+  const replyAtMs = Math.max(now, msgTimestampMs);
+
+  lastOwnerReplyMap.set(chatKey, replyAtMs);
+
+  const pending = preCancelledPending || cancelPendingReplySync(chatKey);
+  if (pending) {
+    if (pending.logDoc) {
+      await updateLogStatusSafe(pending.logDoc, { status: 'cancelled_owner_replied' });
+    }
+    console.log(
+      `👤 [Business] Owner replied manually conn=${maskConnectionId(connectionId)} chat=${chatId}; cancelled pending auto-reply.`
+    );
+  }
+
+  try {
+    await BusinessChatState.findOneAndUpdate(
+      { businessConnectionId: String(connectionId), chatId: String(chatId) },
+      {
+        $set: {
+          lastOwnerReplyAt: new Date(replyAtMs),
+          pendingMessageId: null,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+  } catch (err) {
+    // Non-fatal; in-memory state still protects this process
+  }
+};
+
+/**
+ * Execute the AI reply generation and Telegram sendMessage dispatch.
+ */
+const executeBusinessReply = async ({
+  telegram,
+  connection,
+  connectionId,
+  chatId,
+  messageId,
+  senderName,
+  incomingText,
+  languageHint,
+  hasNonTextMedia,
+  settings,
+  logDoc,
+  allowTypingAction = true,
+}) => {
+  try {
+    await BusinessConnection.findByIdAndUpdate(connection._id, {
+      $inc: { totalMessagesReceived: 1 },
+      $set: { lastActivityAt: new Date() },
+    }).catch(() => {});
+
+    // Best-effort typing indicator via direct API (avoid ending webhook HTTP response early)
+    if (allowTypingAction && telegram?.sendChatAction && !telegram.response) {
+      await telegram
+        .sendChatAction(chatId, 'typing', { business_connection_id: connectionId })
+        .catch(() => {});
+    }
+
+    const { replyText, language, provider } = await businessReplyService.generateReply({
+      connectionId,
+      chatId,
+      senderName,
+      text: incomingText,
+      languageHint,
+      settings,
+      isNonText: hasNonTextMedia,
+    });
+
+    const sent = await sendBusinessReplyWithRetry(
+      telegram,
+      Number(chatId) || chatId,
+      replyText,
+      connectionId,
+      messageId
+    );
+
+    if (sent?.message_id) {
+      pruneOldCacheEntries(recentBotSentMsgIds);
+      recentBotSentMsgIds.set(`${connectionId}:${chatId}:${sent.message_id}`, Date.now());
+    }
+
+    await BusinessConnection.findByIdAndUpdate(connection._id, {
+      $inc: { totalRepliesSent: 1 },
+      $set: { lastActivityAt: new Date(), lastError: '' },
+    }).catch(() => {});
+
+    await BusinessChatState.findOneAndUpdate(
+      { businessConnectionId: String(connectionId), chatId: String(chatId) },
+      { $set: { pendingMessageId: null, updatedAt: new Date() } }
+    ).catch(() => {});
+
+    await updateLogStatusSafe(logDoc, {
+      status: 'replied',
+      language,
+      replyMessageId: sent?.message_id || null,
+    });
+
+    console.log(
+      `✅ [Business] Replied conn=${maskConnectionId(connectionId)} chat=${chatId} msg=${messageId} lang=${language} provider=${provider}`
+    );
+  } catch (err) {
+    const info = extractTelegramErrorInfo(err);
+    const errMsg = info.description || err.message || 'UNKNOWN_ERROR';
+
+    // Handle disconnected / revoked / unauthorized business connection errors from Telegram
+    if (
+      errMsg.includes('BUSINESS_CONNECTION_INVALID') ||
+      errMsg.includes('BUSINESS_PEER_INVALID') ||
+      errMsg.includes('not enough rights') ||
+      info.code === 403
+    ) {
+      const updateFields = { lastError: errMsg.slice(0, 120) };
+      if (errMsg.includes('BUSINESS_CONNECTION_INVALID')) {
+        updateFields.isEnabled = false;
+        updateFields.disconnectedAt = new Date();
+      }
+      if (errMsg.includes('not enough rights')) {
+        updateFields.canReply = false;
+      }
+      await BusinessConnection.findByIdAndUpdate(connection._id, { $set: updateFields }).catch(() => {});
+    }
+
+    await updateLogStatusSafe(logDoc, {
+      status: info.code === 429 ? 'rate_limited' : 'failed',
+      errorCode: String(info.code || errMsg.slice(0, 80)),
+    });
+
+    console.error(
+      `❌ [Business] Reply failed conn=${maskConnectionId(connectionId)} chat=${chatId} msg=${messageId} code=${info.code || 'ERR'} (${errMsg.slice(0, 120)})`
+    );
   }
 };
 
@@ -209,6 +366,9 @@ const handleBusinessConnectionUpdate = async (ctx) => {
   try {
     const authorizedOwner = isOwnerAuthorized(conn.user?.id);
     const saved = await BusinessConnection.upsertFromTelegram(conn);
+    if (saved?.ownerTelegramId) {
+      connectionOwnerMap.set(String(conn.id), String(saved.ownerTelegramId));
+    }
 
     if (!authorizedOwner && saved.autoReplyEnabled) {
       saved.autoReplyEnabled = false;
@@ -246,6 +406,10 @@ const resolveBusinessConnection = async (ctx, businessConnectionId) => {
         `⚠️ [Business] Could not hydrate connection=${maskConnectionId(businessConnectionId)}: ${info.description || err.message}`
       );
     }
+  }
+
+  if (connection?.ownerTelegramId) {
+    connectionOwnerMap.set(String(businessConnectionId), String(connection.ownerTelegramId));
   }
 
   return connection;
@@ -292,19 +456,16 @@ const handleBusinessMessageUpdate = async (ctx) => {
     return;
   }
 
-  // 4. Global env kill switch & DB settings check
-  if (config.telegram.business?.enabled === false) {
-    console.log(`⏸️ [Business] Auto-reply disabled via env kill-switch; skipped msg=${messageId}.`);
-    return;
+  // Synchronously cancel/pause any in-flight timer BEFORE any async DB calls so a timer
+  // cannot fire while we are awaiting MongoDB updates for an owner reply or follow-up message.
+  const chatKey = `${connectionId}:${chatId}`;
+  const knownOwnerId = connectionOwnerMap.get(connectionId);
+  const preCancelledPending = cancelPendingReplySync(chatKey);
+  if (knownOwnerId && senderId === knownOwnerId) {
+    lastOwnerReplyMap.set(chatKey, Math.max(Date.now(), msg.date ? Number(msg.date) * 1000 : 0));
   }
 
-  const settings = await getSettingsSafe();
-  if (settings?.businessAutoReply?.enabled === false) {
-    console.log(`⏸️ [Business] Auto-reply disabled in SystemSettings; skipped msg=${messageId}.`);
-    return;
-  }
-
-  // 5. Resolve & validate Business Connection and permissions
+  // 4. Resolve & validate Business Connection first so owner manual replies can always cancel pending timers
   const connection = await resolveBusinessConnection(ctx, connectionId);
   if (!connection) {
     console.warn(
@@ -320,8 +481,21 @@ const handleBusinessMessageUpdate = async (ctx) => {
     return;
   }
 
-  // 6. Never reply to the business owner's own outgoing messages
+  // 5. Never reply to the business owner's own outgoing messages — and cancel any pending delayed auto-reply
   if (senderId === String(connection.ownerTelegramId)) {
+    await recordOwnerManualReply(connectionId, chatId, msg.date, preCancelledPending);
+    return;
+  }
+
+  // 6. Global env kill switch & DB settings check
+  if (config.telegram.business?.enabled === false) {
+    console.log(`⏸️ [Business] Auto-reply disabled via env kill-switch; skipped msg=${messageId}.`);
+    return;
+  }
+
+  const settings = await getSettingsSafe();
+  if (settings?.businessAutoReply?.enabled === false) {
+    console.log(`⏸️ [Business] Auto-reply disabled in SystemSettings; skipped msg=${messageId}.`);
     return;
   }
 
@@ -395,88 +569,157 @@ const handleBusinessMessageUpdate = async (ctx) => {
     return;
   }
 
-  try {
-    await BusinessConnection.findByIdAndUpdate(connection._id, {
-      $inc: { totalMessagesReceived: 1 },
-      $set: { lastActivityAt: new Date() },
-    }).catch(() => {});
+  const senderName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ').trim();
+  const languageHint = msg.from.language_code || '';
+  const configuredDelay = settings?.businessAutoReply?.replyDelaySeconds;
+  const replyDelaySeconds =
+    configuredDelay !== undefined && configuredDelay !== null
+      ? Math.max(0, Number(configuredDelay))
+      : Math.max(0, Number(config.telegram.business?.replyDelaySeconds ?? 60));
 
-    // Best-effort typing indicator via direct API (avoid ending webhook HTTP response early)
-    if (ctx.telegram?.sendChatAction && !ctx.telegram.response) {
-      await ctx.telegram
-        .sendChatAction(msg.chat.id, 'typing', { business_connection_id: connectionId })
-        .catch(() => {});
-    }
-
-    const senderName = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(' ').trim();
-    const { replyText, language, provider } = await businessReplyService.generateReply({
+  // Immediate reply path when delay is explicitly 0
+  if (replyDelaySeconds <= 0) {
+    await executeBusinessReply({
+      telegram: ctx.telegram,
+      connection,
       connectionId,
       chatId,
+      messageId,
       senderName,
-      text: incomingText,
-      languageHint: msg.from.language_code || '',
+      incomingText,
+      languageHint,
+      hasNonTextMedia,
       settings,
-      isNonText: hasNonTextMedia,
+      logDoc: claim.logDoc,
+      allowTypingAction: true,
     });
-
-    const sent = await sendBusinessReplyWithRetry(
-      ctx.telegram,
-      msg.chat.id,
-      replyText,
-      connectionId,
-      messageId
-    );
-
-    if (sent?.message_id) {
-      pruneOldCacheEntries(recentBotSentMsgIds);
-      recentBotSentMsgIds.set(`${connectionId}:${chatId}:${sent.message_id}`, Date.now());
-    }
-
-    await BusinessConnection.findByIdAndUpdate(connection._id, {
-      $inc: { totalRepliesSent: 1 },
-      $set: { lastActivityAt: new Date(), lastError: '' },
-    }).catch(() => {});
-
-    await updateLogStatusSafe(claim.logDoc, {
-      status: 'replied',
-      language,
-      replyMessageId: sent?.message_id || null,
-    });
-
-    console.log(
-      `✅ [Business] Replied conn=${maskConnectionId(connectionId)} chat=${chatId} msg=${messageId} lang=${language} provider=${provider}`
-    );
-  } catch (err) {
-    const info = extractTelegramErrorInfo(err);
-    const errMsg = info.description || err.message || 'UNKNOWN_ERROR';
-
-    // Handle disconnected / revoked / unauthorized business connection errors from Telegram
-    if (
-      errMsg.includes('BUSINESS_CONNECTION_INVALID') ||
-      errMsg.includes('BUSINESS_PEER_INVALID') ||
-      errMsg.includes('not enough rights') ||
-      info.code === 403
-    ) {
-      const updateFields = { lastError: errMsg.slice(0, 120) };
-      if (errMsg.includes('BUSINESS_CONNECTION_INVALID')) {
-        updateFields.isEnabled = false;
-        updateFields.disconnectedAt = new Date();
-      }
-      if (errMsg.includes('not enough rights')) {
-        updateFields.canReply = false;
-      }
-      await BusinessConnection.findByIdAndUpdate(connection._id, { $set: updateFields }).catch(() => {});
-    }
-
-    await updateLogStatusSafe(claim.logDoc, {
-      status: info.code === 429 ? 'rate_limited' : 'failed',
-      errorCode: String(info.code || errMsg.slice(0, 80)),
-    });
-
-    console.error(
-      `❌ [Business] Reply failed conn=${maskConnectionId(connectionId)} chat=${chatId} msg=${messageId} code=${info.code || 'ERR'} (${errMsg.slice(0, 120)})`
-    );
+    return;
   }
+
+  // Human-first grace period: wait `replyDelaySeconds` (default 60s) and only reply if owner hasn't replied
+  const customerMessageAt = Date.now();
+  const previousPending = preCancelledPending || cancelPendingReplySync(chatKey);
+  let bufferedTexts = [];
+
+  if (previousPending) {
+    bufferedTexts = Array.isArray(previousPending.texts) ? [...previousPending.texts] : [];
+    if (previousPending.logDoc) {
+      await updateLogStatusSafe(previousPending.logDoc, { status: 'superseded' });
+    }
+  }
+
+  if (incomingText) {
+    bufferedTexts.push(incomingText);
+    if (bufferedTexts.length > 5) {
+      bufferedTexts = bufferedTexts.slice(-5);
+    }
+  }
+
+  await updateLogStatusSafe(claim.logDoc, { status: 'pending_delay' });
+  await BusinessChatState.findOneAndUpdate(
+    { businessConnectionId: connectionId, chatId },
+    {
+      $set: {
+        lastCustomerMessageAt: new Date(customerMessageAt),
+        pendingMessageId: messageId,
+        updatedAt: new Date(),
+      },
+    },
+    { upsert: true }
+  ).catch(() => {});
+
+  const timerToken = `${messageId}:${customerMessageAt}:${Math.random()}`;
+  const telegramClient = ctx.telegram;
+
+  const timer = setTimeout(async () => {
+    try {
+      const current = pendingReplies.get(chatKey);
+      if (!current || current.token !== timerToken) {
+        return;
+      }
+      pendingReplies.delete(chatKey);
+
+      // Check if owner replied manually during the grace window
+      const inMemOwnerReplyAt = lastOwnerReplyMap.get(chatKey) || 0;
+      if (inMemOwnerReplyAt >= current.customerMessageAt) {
+        await updateLogStatusSafe(current.logDoc, { status: 'cancelled_owner_replied' });
+        return;
+      }
+
+      const dbChatState = await BusinessChatState.findOne({
+        businessConnectionId: connectionId,
+        chatId,
+      })
+        .select('lastOwnerReplyAt')
+        .lean()
+        .catch(() => null);
+      const dbOwnerReplyAt = dbChatState?.lastOwnerReplyAt
+        ? new Date(dbChatState.lastOwnerReplyAt).getTime()
+        : 0;
+      if (dbOwnerReplyAt >= current.customerMessageAt) {
+        await updateLogStatusSafe(current.logDoc, { status: 'cancelled_owner_replied' });
+        return;
+      }
+
+      // Re-validate live settings and connection state at execution time
+      if (config.telegram.business?.enabled === false) {
+        await updateLogStatusSafe(current.logDoc, { status: 'skipped_paused' });
+        return;
+      }
+      const freshSettings = await getSettingsSafe();
+      if (freshSettings?.businessAutoReply?.enabled === false) {
+        await updateLogStatusSafe(current.logDoc, { status: 'skipped_paused' });
+        return;
+      }
+
+      const freshConnection = await BusinessConnection.findOne({ connectionId });
+      if (
+        !freshConnection ||
+        !freshConnection.isEnabled ||
+        !freshConnection.canReply ||
+        freshConnection.autoReplyEnabled === false
+      ) {
+        await updateLogStatusSafe(current.logDoc, { status: 'skipped_disabled' });
+        return;
+      }
+
+      const combinedText = current.texts.join('\n').trim();
+      await executeBusinessReply({
+        telegram: telegramClient,
+        connection: freshConnection,
+        connectionId,
+        chatId,
+        messageId: current.messageId,
+        senderName: current.senderName,
+        incomingText: combinedText,
+        languageHint: current.languageHint,
+        hasNonTextMedia: !combinedText && current.hasNonTextMedia,
+        settings: freshSettings,
+        logDoc: current.logDoc,
+        allowTypingAction: false,
+      });
+    } catch (timerErr) {
+      console.error(
+        `❌ [Business] Delayed reply timer error conn=${maskConnectionId(connectionId)} chat=${chatId}: ${timerErr.message}`
+      );
+    }
+  }, Math.round(replyDelaySeconds * 1000));
+
+  pendingReplies.set(chatKey, {
+    token: timerToken,
+    timer,
+    messageId,
+    customerMessageAt,
+    texts: bufferedTexts,
+    senderName,
+    languageHint,
+    hasNonTextMedia,
+    logDoc: claim.logDoc,
+  });
+
+  console.log(
+    `⏳ [Business] Scheduled auto-reply in ${replyDelaySeconds}s conn=${maskConnectionId(connectionId)} chat=${chatId} msg=${messageId}`
+  );
 };
 
 /**
@@ -554,6 +797,7 @@ const renderBusinessStatusCard = async () => {
     `━━━━━━━━━━━━━━━━━━━━━━━━━`,
     `⚡ *Global Auto-Reply:* ${globalEnabled ? '✅ ENABLED' : '⏸️ DISABLED'}`,
     !envEnabled ? `⚠️ _Disabled via TELEGRAM_BUSINESS_AUTO_REPLY_ENABLED=false_` : '',
+    `⏳ *Reply Delay:* ${settings?.businessAutoReply?.replyDelaySeconds ?? 60}s _(skips if you reply first)_`,
     `👤 *Assistant Name:* ${(settings?.businessAutoReply?.ownerName || 'Shelema').replace(/[_*`\[\]]/g, ' ')}`,
     `🎭 *Personality:* ${(settings?.businessAutoReply?.personality || 'Default').slice(0, 120).replace(/[_*`\[\]]/g, ' ')}`,
     ``,
@@ -664,6 +908,12 @@ const businessCallbackHandler = async (ctx) => {
  * Reset in-memory caches (intended for unit tests only).
  */
 const __resetBusinessCachesForTest = () => {
+  for (const pending of pendingReplies.values()) {
+    clearTimeout(pending.timer);
+  }
+  pendingReplies.clear();
+  lastOwnerReplyMap.clear();
+  connectionOwnerMap.clear();
   processedMessageKeys.clear();
   recentBotSentMsgIds.clear();
   chatRateLimitMap.clear();
