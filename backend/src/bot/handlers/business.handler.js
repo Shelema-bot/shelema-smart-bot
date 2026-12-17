@@ -8,11 +8,13 @@ const businessReplyService = require('../../services/businessReply.service');
 
 // In-memory safety caches to guarantee fast deduplication and loop prevention
 const IN_MEMORY_MSG_TTL_MS = 10 * 60 * 1000;
+const OWNER_ACTIVE_GRACE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes: if owner hasn't replied within this window, treat as offline (0 delay)
 const processedMessageKeys = new Map(); // `${connId}:${chatId}:${msgId}` -> timestamp
 const recentBotSentMsgIds = new Map(); // `${connId}:${chatId}:${msgId}` -> timestamp
 const chatRateLimitMap = new Map(); // `${connId}:${chatId}` -> { timestamps: number[], lastReplyAt: number }
 const pendingReplies = new Map(); // `${connId}:${chatId}` -> pending delayed reply state
 const lastOwnerReplyMap = new Map(); // `${connId}:${chatId}` -> timestamp (ms)
+const lastConnectionOwnerActivityMap = new Map(); // connectionId -> timestamp (ms)
 const connectionOwnerMap = new Map(); // connectionId -> ownerTelegramId (sync fast-path)
 
 const SERVICE_MESSAGE_FIELDS = [
@@ -108,6 +110,7 @@ const recordOwnerManualReply = async (connectionId, chatId, msgDateSec = null, p
   const replyAtMs = Math.max(now, msgTimestampMs);
 
   lastOwnerReplyMap.set(chatKey, replyAtMs);
+  lastConnectionOwnerActivityMap.set(String(connectionId), replyAtMs);
 
   const pending = preCancelledPending || cancelPendingReplySync(chatKey);
   if (pending) {
@@ -137,6 +140,45 @@ const recordOwnerManualReply = async (connectionId, chatId, msgDateSec = null, p
 };
 
 /**
+ * Determine if the Business owner was recently active (replied manually in Business chats
+ * within OWNER_ACTIVE_GRACE_WINDOW_MS). When false, the owner is offline and auto-replies
+ * are dispatched immediately with zero delay.
+ */
+const isOwnerRecentlyActive = async (connectionId, chatId) => {
+  const now = Date.now();
+  const chatKey = `${connectionId}:${chatId}`;
+  const inMemTs = Math.max(
+    lastOwnerReplyMap.get(chatKey) || 0,
+    lastConnectionOwnerActivityMap.get(String(connectionId)) || 0
+  );
+  if (inMemTs > 0 && now - inMemTs <= OWNER_ACTIVE_GRACE_WINDOW_MS) {
+    return true;
+  }
+
+  try {
+    const recentState = await BusinessChatState.findOne({
+      businessConnectionId: String(connectionId),
+      lastOwnerReplyAt: { $ne: null },
+    })
+      .sort({ lastOwnerReplyAt: -1 })
+      .select('lastOwnerReplyAt')
+      .lean();
+
+    if (recentState?.lastOwnerReplyAt) {
+      const dbTs = new Date(recentState.lastOwnerReplyAt).getTime();
+      if (now - dbTs <= OWNER_ACTIVE_GRACE_WINDOW_MS) {
+        lastConnectionOwnerActivityMap.set(String(connectionId), dbTs);
+        return true;
+      }
+    }
+  } catch (err) {
+    // On DB error, fail open to immediate reply (offline behavior)
+  }
+
+  return false;
+};
+
+/**
  * Execute the AI reply generation and Telegram sendMessage dispatch.
  */
 const executeBusinessReply = async ({
@@ -154,14 +196,14 @@ const executeBusinessReply = async ({
   allowTypingAction = true,
 }) => {
   try {
-    await BusinessConnection.findByIdAndUpdate(connection._id, {
+    // Fire stats update & typing indicator without blocking AI reply generation
+    BusinessConnection.findByIdAndUpdate(connection._id, {
       $inc: { totalMessagesReceived: 1 },
       $set: { lastActivityAt: new Date() },
     }).catch(() => {});
 
-    // Best-effort typing indicator via direct API (avoid ending webhook HTTP response early)
     if (allowTypingAction && telegram?.sendChatAction && !telegram.response) {
-      await telegram
+      telegram
         .sendChatAction(chatId, 'typing', { business_connection_id: connectionId })
         .catch(() => {});
     }
@@ -462,7 +504,9 @@ const handleBusinessMessageUpdate = async (ctx) => {
   const knownOwnerId = connectionOwnerMap.get(connectionId);
   const preCancelledPending = cancelPendingReplySync(chatKey);
   if (knownOwnerId && senderId === knownOwnerId) {
-    lastOwnerReplyMap.set(chatKey, Math.max(Date.now(), msg.date ? Number(msg.date) * 1000 : 0));
+    const ts = Math.max(Date.now(), msg.date ? Number(msg.date) * 1000 : 0);
+    lastOwnerReplyMap.set(chatKey, ts);
+    lastConnectionOwnerActivityMap.set(connectionId, ts);
   }
 
   // 4. Resolve & validate Business Connection first so owner manual replies can always cancel pending timers
@@ -584,8 +628,14 @@ const handleBusinessMessageUpdate = async (ctx) => {
       ? Math.max(0, Number(configuredDelay))
       : Math.max(0, Number(config.telegram.business?.replyDelaySeconds ?? 60));
 
-  // When ownerPresence is explicitly 'offline', reply immediately; in 'auto' mode, wait the 1-min grace delay
-  const replyDelaySeconds = ownerPresence === 'offline' ? 0 : baseDelaySeconds;
+  // When ownerPresence is 'offline', always reply immediately with zero delay.
+  // In 'auto' mode, reply immediately when the owner is offline (no recent owner reply);
+  // only apply the grace delay when the owner was recently active in Business chats.
+  let replyDelaySeconds = 0;
+  if (ownerPresence !== 'offline' && baseDelaySeconds > 0) {
+    const ownerActive = await isOwnerRecentlyActive(connectionId, chatId);
+    replyDelaySeconds = ownerActive ? baseDelaySeconds : 0;
+  }
 
   // Immediate reply path when delay is explicitly 0
   if (replyDelaySeconds <= 0) {
@@ -814,7 +864,7 @@ const renderBusinessStatusCard = async () => {
       ? '🟢 ONLINE (Auto-reply paused)'
       : presence === 'offline'
       ? '🔴 OFFLINE (Immediate auto-reply)'
-      : `⏳ AUTO (${settings?.businessAutoReply?.replyDelaySeconds ?? 60}s grace window)`;
+      : `⏳ AUTO (Immediate when offline; ${settings?.businessAutoReply?.replyDelaySeconds ?? 60}s grace if owner active)`;
 
   const lines = [
     `💼 *Telegram Business Auto-Reply Status*`,
@@ -947,7 +997,7 @@ const presenceCommandHandler = async (ctx, forcedMode = null) => {
   }
 
   return ctx.replyWithMarkdown(
-    `⏳ *Status set to AUTO (${settings.businessAutoReply.replyDelaySeconds ?? 60}s grace window).*\nThe bot waits before replying and cancels automatically if you reply first.`
+    `⏳ *Status set to AUTO (Immediate when offline; ${settings.businessAutoReply.replyDelaySeconds ?? 60}s grace when active).*\nThe bot replies immediately while you are offline, and waits before replying if you recently replied.`
   );
 };
 
@@ -999,6 +1049,7 @@ const __resetBusinessCachesForTest = () => {
   }
   pendingReplies.clear();
   lastOwnerReplyMap.clear();
+  lastConnectionOwnerActivityMap.clear();
   connectionOwnerMap.clear();
   processedMessageKeys.clear();
   recentBotSentMsgIds.clear();

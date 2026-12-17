@@ -3,35 +3,23 @@ const config = require('../config/env');
 const Course = require('../models/education/Course');
 const University = require('../models/education/University');
 const LearningResource = require('../models/education/LearningResource');
+const {
+  buildCandidateModels,
+  sanitizeChatHistory,
+  runWithModelFallback,
+} = require('../utils/geminiResilient');
+
+const TUTOR_TIMEOUT_MS = 12000;
+const QUIZ_TIMEOUT_MS = 15000;
 
 class AiTutorService {
   constructor() {
     this.apiKey = config.ai.geminiApiKey;
-    // Default to gemini-3.5-flash, the current working model on the Gemini API for this key.
-    // (A live probe confirmed gemini-3.5-flash and gemini-3.5-flash-lite respond; the older
-    // 1.5/2.0/2.5 IDs now 404 as "no longer available", and gemini-3.8-flash hangs on
-    // generateContent, so they are excluded from the fallback chain below.)
-    const configuredModel = (config.ai.geminiModel || 'gemini-3.5-flash').trim();
-
-    // Models confirmed to fail on this Gemini API key/version (404, fetch errors, or hangs).
-    // Filtering them out means a stale GEMINI_MODEL in .env won't waste a guaranteed-failed
-    // API call on every request — we fall straight through to a known-working model instead.
-    const BROKEN_MODEL_IDS = new Set([
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-2.0-flash-latest',
-      'gemini-1.5-flash',
-      'gemini-1.5-flash-latest',
-      'gemini-flash-latest',
-      'gemini-3.8-flash',
-    ]);
-
-    this.candidateModels = Array.from(
-      new Set([configuredModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
-    ).filter((m) => !BROKEN_MODEL_IDS.has(m));
+    const configuredModel = (config.ai.geminiModel || 'gemini-3.5-flash-lite').trim();
+    this.candidateModels = buildCandidateModels(configuredModel);
 
     // The first candidate is the model we will actually attempt first
-    this.modelName = this.candidateModels[0] || 'gemini-3.5-flash';
+    this.modelName = this.candidateModels[0] || 'gemini-3.5-flash-lite';
     this.client = this.apiKey ? new GoogleGenerativeAI(this.apiKey) : null;
   }
 
@@ -152,56 +140,54 @@ COURSE & INSTITUTIONAL CONTEXT:
 ${contextBlock || 'No specific course or university selected. Providing general Ethiopian Education & Computer Science tutoring.'}
 `;
 
-    let lastError = null;
-    for (const modelCandidate of this.candidateModels) {
-      try {
-        const model = this.client.getGenerativeModel({
-          model: modelCandidate,
-          systemInstruction: systemPrompt,
-        });
+    const sanitizedHistory = sanitizeChatHistory(conversationHistory, 6);
 
-        // Prepare conversation messages
-        const chat = model.startChat({
-          history: conversationHistory.slice(-6).map((m) => ({
-            role: m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content }],
-          })),
-        });
+    try {
+      const { result: answer, modelUsed } = await runWithModelFallback(
+        this.candidateModels,
+        async (modelCandidate) => {
+          const model = this.client.getGenerativeModel({
+            model: modelCandidate,
+            systemInstruction: systemPrompt,
+          });
 
-        const result = await chat.sendMessage(query);
-        const answer = result.response.text();
+          const chat = model.startChat({ history: sanitizedHistory });
+          const result = await chat.sendMessage(query);
+          const text = result?.response?.text?.()?.trim();
+          if (!text) {
+            throw new Error('EMPTY_GEMINI_RESPONSE');
+          }
+          return text;
+        },
+        { timeoutMs: TUTOR_TIMEOUT_MS, label: 'AI Tutor' }
+      );
 
-        return {
-          answer,
-          sourcesUsed,
-          isGrounded: resources.length > 0,
-          language,
-          universityName: university ? university.name : null,
-          courseCode: course ? course.courseCode : null,
-          modelUsed: modelCandidate,
-        };
-      } catch (error) {
-        lastError = error;
-        console.warn(`⚠️ [AI Tutor Warning] Model ${modelCandidate} failed (${error.message}). Attempting fallback...`);
-        if (error.message && (error.message.includes('429') || error.message.includes('Quota') || error.message.includes('quota'))) {
-          break;
-        }
+      return {
+        answer,
+        sourcesUsed,
+        isGrounded: resources.length > 0,
+        language,
+        universityName: university ? university.name : null,
+        courseCode: course ? course.courseCode : null,
+        modelUsed,
+      };
+    } catch (lastError) {
+      console.error('❌ [AI Tutor Error] All candidate models failed. Last error:', lastError?.message);
+      let fallback = `🤖 *Shelema AI Assistant Notice*\n\nI received your query: "${query}".\n\n`;
+      if (language === 'om') {
+        fallback += `Tajaajilli AI yeroo ammaa kanatti haaromfamaa jira. Maaloo daqiiqaa muraasa booda irra deebi'ii yaali, yookiin gargaarsa dabalataaf /support fayyadami.`;
+      } else if (language === 'am') {
+        fallback += `የAI አገልግሎቱ በአሁኑ ጊዜ ከሞዴሎች ጋር በመገናኘት ላይ ነው። እባክዎ ከጥቂት ጊዜ በኋላ እንደገና ይሞክሩ ወይም ለፈጣን እርዳታ /support ወይም /contact ይጠቀሙ።`;
+      } else {
+        fallback += `The AI service is currently reconnecting with cloud models. Please try your prompt again in a moment, or reach out to direct support via /support or /contact for immediate assistance.`;
       }
+      return {
+        answer: fallback,
+        sourcesUsed: [],
+        isGrounded: false,
+        language,
+      };
     }
-
-    console.error('❌ [AI Tutor Error] All candidate models failed. Last error:', lastError?.message);
-    let fallback = `🤖 *Shelema AI Assistant Notice*\n\nI received your query: "${query}".\n\n`;
-    if (language === 'om') {
-      fallback += `Tajaajilli AI yeroo ammaa kanatti haaromfamaa jira. Maaloo daqiiqaa muraasa booda irra deebi'ii yaali, yookiin gargaarsa dabalataaf /support fayyadami.`;
-    } else {
-      fallback += `The AI service is currently reconnecting with cloud models. Please try your prompt again in a moment, or reach out to direct support via /support or /contact for immediate assistance.`;
-    }
-    return {
-      answer: fallback,
-      sourcesUsed: [],
-      isGrounded: false,
-      language,
-    };
   }
 
   /**
@@ -235,31 +221,28 @@ Format strictly as JSON with this array structure:
 ]
 IMPORTANT: Return raw JSON only, no markdown backticks, no comments.`;
 
-    let lastError = null;
-    for (const modelCandidate of this.candidateModels) {
-      try {
+    const { result: questions, modelUsed } = await runWithModelFallback(
+      this.candidateModels,
+      async (modelCandidate) => {
         const model = this.client.getGenerativeModel({ model: modelCandidate });
         const result = await model.generateContent(prompt);
-        let text = result.response.text().trim();
+        let text = result?.response?.text?.()?.trim() || '';
 
         // Clean JSON formatting
         text = text.replace(/```json/g, '').replace(/```/g, '').trim();
-        const questions = JSON.parse(text);
+        return JSON.parse(text);
+      },
+      { timeoutMs: QUIZ_TIMEOUT_MS, label: 'AI Quiz' }
+    );
 
-        return {
-          courseTitle,
-          isAiGenerated: true,
-          disclaimer: '⚠️ AI-Generated Practice Questions: These questions are formulated by AI for practice and are not authentic past university exam papers.',
-          questions,
-          modelUsed: modelCandidate,
-        };
-      } catch (err) {
-        lastError = err;
-        console.warn(`⚠️ [AI Quiz Warning] Model ${modelCandidate} failed (${err.message}). Trying fallback...`);
-      }
-    }
-
-    throw lastError || new Error('Failed to generate practice quiz.');
+    return {
+      courseTitle,
+      isAiGenerated: true,
+      disclaimer:
+        '⚠️ AI-Generated Practice Questions: These questions are formulated by AI for practice and are not authentic past university exam papers.',
+      questions,
+      modelUsed,
+    };
   }
 }
 

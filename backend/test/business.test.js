@@ -563,7 +563,7 @@ test('POST /telegram-webhook processes business_message safely without logging p
   }
 });
 
-test('Default reply delay is 60 seconds (1 minute) and delayed auto-reply fires only if owner does not reply in time', async () => {
+test('Default reply delay is 60 seconds (1 minute) when owner is recently active, and cancels if owner replies in time', async () => {
   assert.strictEqual(config.telegram.business.replyDelaySeconds, 60);
 
   await BusinessConnection.create({
@@ -574,8 +574,23 @@ test('Default reply delay is 60 seconds (1 minute) and delayed auto-reply fires 
   });
 
   const settings = await SystemSetting.getGlobalSettings();
-  settings.businessAutoReply.replyDelaySeconds = 0.8; // 800ms test window
+  settings.businessAutoReply.replyDelaySeconds = 0.6; // 600ms test window
   await settings.save();
+
+  // Simulate that the owner recently replied in this chat (active conversation)
+  await handleBusinessMessageUpdate(
+    createMockBusinessCtx({
+      update_id: 69,
+      business_message: {
+        message_id: 700,
+        business_connection_id: TEST_CONN_ID,
+        from: { id: TEST_OWNER_ID, is_bot: false, first_name: 'Shelema' },
+        chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+        date: Math.floor(Date.now() / 1000),
+        text: 'Hi Abebe, one sec',
+      },
+    })
+  );
 
   let generatedPromptText = '';
   businessReplyService.generateReply = async ({ text }) => {
@@ -600,7 +615,7 @@ test('Default reply delay is 60 seconds (1 minute) and delayed auto-reply fires 
     },
   });
   await handleBusinessMessageUpdate(ctx1);
-  assert.strictEqual(ctx1.sentMessages.length, 0, 'Must NOT reply immediately during delay window');
+  assert.strictEqual(ctx1.sentMessages.length, 0, 'Must NOT reply immediately while owner was recently active');
 
   const ctx2 = createMockBusinessCtx({
     update_id: 71,
@@ -616,12 +631,50 @@ test('Default reply delay is 60 seconds (1 minute) and delayed auto-reply fires 
   await handleBusinessMessageUpdate(ctx2);
   assert.strictEqual(ctx2.sentMessages.length, 0, 'Must still wait for delay window');
 
-  // Wait past 800ms grace period + MongoDB Atlas reply roundtrip -> should send ONE combined reply
-  await new Promise((resolve) => setTimeout(resolve, 1800));
+  // Wait past 600ms grace period + MongoDB Atlas roundtrips -> should send ONE combined reply
+  const deadline = Date.now() + 6000;
+  while (ctx2.sentMessages.length === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   assert.strictEqual(ctx2.sentMessages.length, 1, 'Must send one auto-reply after delay when owner did not reply');
   assert.ok(generatedPromptText.includes('Hello Shelema'));
   assert.ok(generatedPromptText.includes('Are you available?'));
   assert.strictEqual(ctx2.sentMessages[0].extra.reply_parameters?.message_id, 702);
+});
+
+test('Auto mode replies immediately without delay when owner is offline (no recent owner reply)', async () => {
+  await BusinessConnection.create({
+    connectionId: TEST_CONN_ID,
+    ownerTelegramId: String(TEST_OWNER_ID),
+    isEnabled: true,
+    canReply: true,
+  });
+
+  const settings = await SystemSetting.getGlobalSettings();
+  settings.businessAutoReply.ownerPresence = 'auto';
+  settings.businessAutoReply.replyDelaySeconds = 60;
+  await settings.save();
+
+  businessReplyService.generateReply = async ({ text }) => ({
+    replyText: `Immediate offline reply to: ${text}`,
+    language: 'en',
+    provider: 'mock_ai',
+  });
+
+  const ctx = createMockBusinessCtx({
+    update_id: 75,
+    business_message: {
+      message_id: 751,
+      business_connection_id: TEST_CONN_ID,
+      from: { id: TEST_CUSTOMER_ID, is_bot: false, first_name: 'Abebe' },
+      chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+      date: Math.floor(Date.now() / 1000),
+      text: 'Are you online?',
+    },
+  });
+  await handleBusinessMessageUpdate(ctx);
+  assert.strictEqual(ctx.sentMessages.length, 1, 'Must reply immediately with zero delay when owner is offline');
+  assert.ok(ctx.sentMessages[0].text.includes('Immediate offline reply'));
 });
 
 test('Cancels pending delayed auto-reply when business owner replies manually before 1 minute', async () => {
@@ -635,6 +688,21 @@ test('Cancels pending delayed auto-reply when business owner replies manually be
   const settings = await SystemSetting.getGlobalSettings();
   settings.businessAutoReply.replyDelaySeconds = 0.8; // 800ms test window
   await settings.save();
+
+  // Owner recently replied so grace window is active
+  await handleBusinessMessageUpdate(
+    createMockBusinessCtx({
+      update_id: 79,
+      business_message: {
+        message_id: 800,
+        business_connection_id: TEST_CONN_ID,
+        from: { id: TEST_OWNER_ID, is_bot: false, first_name: 'Shelema' },
+        chat: { id: TEST_CUSTOMER_ID, type: 'private' },
+        date: Math.floor(Date.now() / 1000),
+        text: 'Hey',
+      },
+    })
+  );
 
   businessReplyService.generateReply = async () => ({
     replyText: 'Should NOT be sent because owner replied!',
@@ -766,4 +834,60 @@ test('/online pauses auto-replies and /offline replies immediately in sender lan
   await handleBusinessMessageUpdate(ctxWhileOffline);
   assert.strictEqual(ctxWhileOffline.sentMessages.length, 1, 'Must reply immediately when ownerPresence is offline');
   assert.ok(ctxWhileOffline.sentMessages[0].text.includes('ሰላም'));
+});
+
+test('geminiResilient sanitizes chat history and fails over past 503/404 models with cooldown', async () => {
+  const {
+    sanitizeChatHistory,
+    runWithModelFallback,
+    __resetModelCooldownsForTest,
+  } = require('../src/utils/geminiResilient');
+
+  __resetModelCooldownsForTest();
+
+  // 1. History starting with assistant/model or having consecutive user messages is normalized cleanly
+  const sanitized = sanitizeChatHistory([
+    { role: 'assistant', content: 'stray leading assistant message' },
+    { role: 'user', content: 'Hello' },
+    { role: 'user', content: 'Follow up' },
+    { role: 'assistant', content: 'Hi there!' },
+    { role: 'user', content: 'dangling user message' },
+  ]);
+  assert.strictEqual(sanitized.length, 2);
+  assert.strictEqual(sanitized[0].role, 'user');
+  assert.ok(sanitized[0].parts[0].text.includes('Hello'));
+  assert.ok(sanitized[0].parts[0].text.includes('Follow up'));
+  assert.strictEqual(sanitized[1].role, 'model');
+
+  // 2. Failing 503 model triggers immediate fallback and cooldown on subsequent call
+  const attempts = [];
+  const res1 = await runWithModelFallback(
+    ['gemini-3.5-flash', 'gemini-3.5-flash-lite'],
+    async (model) => {
+      attempts.push(model);
+      if (model === 'gemini-3.5-flash') {
+        throw new Error('503 Service Unavailable');
+      }
+      return 'OK from lite';
+    },
+    { timeoutMs: 2000, label: 'Test' }
+  );
+  assert.strictEqual(res1.result, 'OK from lite');
+  assert.strictEqual(res1.modelUsed, 'gemini-3.5-flash-lite');
+  assert.deepStrictEqual(attempts, ['gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+
+  // Second call skips the cooled-down 503 model immediately
+  const attempts2 = [];
+  const res2 = await runWithModelFallback(
+    ['gemini-3.5-flash', 'gemini-3.5-flash-lite'],
+    async (model) => {
+      attempts2.push(model);
+      return 'Fast hit';
+    },
+    { timeoutMs: 2000, label: 'Test' }
+  );
+  assert.strictEqual(res2.result, 'Fast hit');
+  assert.deepStrictEqual(attempts2, ['gemini-3.5-flash-lite']);
+
+  __resetModelCooldownsForTest();
 });

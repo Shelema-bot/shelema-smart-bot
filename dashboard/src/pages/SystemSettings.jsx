@@ -321,7 +321,7 @@ const SystemSettings = () => {
                 }
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
               >
-                <option value="auto">⏳ Auto (Reply after delay if you don&apos;t reply)</option>
+                <option value="auto">⏳ Auto (Immediate when offline; delay if you replied recently)</option>
                 <option value="online">🟢 Online (Pause all auto-replies)</option>
                 <option value="offline">🔴 Offline (Auto-reply immediately)</option>
               </select>

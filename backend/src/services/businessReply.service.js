@@ -1,21 +1,21 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const axios = require('axios');
 const config = require('../config/env');
-
-const BROKEN_MODEL_IDS = new Set([
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-latest',
-  'gemini-1.5-flash',
-  'gemini-1.5-flash-latest',
-  'gemini-flash-latest',
-  'gemini-3.8-flash',
-]);
+const {
+  buildCandidateModels,
+  sanitizeChatHistory,
+  runWithModelFallback,
+} = require('../utils/geminiResilient');
 
 const CONVERSATION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours in-memory context only
 const MAX_HISTORY_TURNS = 8;
 const MAX_CONVERSATIONS_CACHED = 500;
-const AI_TIMEOUT_MS = 12000;
+const AI_TIMEOUT_MS = 8000;
+
+const hasValidOpenAIKey = () => {
+  const key = String(config.ai.openaiApiKey || '').trim();
+  return key.startsWith('sk-');
+};
 
 /**
  * Generates polite, natural, multilingual automatic replies for Telegram Business chats.
@@ -24,10 +24,8 @@ const AI_TIMEOUT_MS = 12000;
 class BusinessReplyService {
   constructor() {
     this.geminiApiKey = config.ai.geminiApiKey;
-    const configuredModel = (config.ai.geminiModel || 'gemini-3.5-flash').trim();
-    this.candidateModels = Array.from(
-      new Set([configuredModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'])
-    ).filter((m) => !BROKEN_MODEL_IDS.has(m));
+    const configuredModel = (config.ai.geminiModel || 'gemini-3.5-flash-lite').trim();
+    this.candidateModels = buildCandidateModels(configuredModel);
     this.geminiClient = this.geminiApiKey ? new GoogleGenerativeAI(this.geminiApiKey) : null;
 
     // Map<string, { updatedAt: number, turns: Array<{ role: 'user'|'assistant', content: string }> }>
@@ -218,59 +216,40 @@ class BusinessReplyService {
     return `Thanks for reaching out! I've received your message on behalf of ${safeOwner}. Could you share a bit more detail about what you need, or ${safeOwner} will follow up with you shortly if personal confirmation is needed?`;
   }
 
-  async callWithTimeout(promise, timeoutMs = AI_TIMEOUT_MS) {
-    let timer;
-    try {
-      return await Promise.race([
-        promise,
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('AI_TIMEOUT')), timeoutMs);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   async generateWithGemini({ systemPrompt, history, userText }) {
     if (!this.geminiClient) return null;
 
-    let lastError = null;
-    for (const modelCandidate of this.candidateModels) {
-      try {
-        const model = this.geminiClient.getGenerativeModel({
-          model: modelCandidate,
-          systemInstruction: systemPrompt,
-        });
+    const sanitizedHistory = sanitizeChatHistory(history, MAX_HISTORY_TURNS);
 
-        const chat = model.startChat({
-          history: history.map((m) => ({
-            role: m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content }],
-          })),
-        });
+    try {
+      const { result: reply, modelUsed } = await runWithModelFallback(
+        this.candidateModels,
+        async (modelCandidate) => {
+          const model = this.geminiClient.getGenerativeModel({
+            model: modelCandidate,
+            systemInstruction: systemPrompt,
+          });
 
-        const result = await this.callWithTimeout(chat.sendMessage(userText));
-        const reply = result?.response?.text?.()?.trim();
-        if (reply) {
-          return { text: reply, provider: 'gemini', model: modelCandidate };
-        }
-      } catch (err) {
-        lastError = err;
-        if (err.message && (err.message.includes('429') || err.message.toLowerCase().includes('quota'))) {
-          break;
-        }
-      }
-    }
+          const chat = model.startChat({ history: sanitizedHistory });
+          const result = await chat.sendMessage(userText);
+          const text = result?.response?.text?.()?.trim();
+          if (!text) {
+            throw new Error('EMPTY_GEMINI_RESPONSE');
+          }
+          return text;
+        },
+        { timeoutMs: AI_TIMEOUT_MS, label: 'BusinessReply' }
+      );
 
-    if (lastError) {
+      return { text: reply, provider: 'gemini', model: modelUsed };
+    } catch (lastError) {
       console.warn(`⚠️ [BusinessReply] Gemini generation fallback triggered (${lastError.message}).`);
+      return null;
     }
-    return null;
   }
 
   async generateWithOpenAI({ systemPrompt, history, userText }) {
-    if (!config.ai.openaiApiKey) return null;
+    if (!hasValidOpenAIKey()) return null;
 
     try {
       const messages = [
@@ -350,14 +329,14 @@ class BusinessReplyService {
     const preferredProvider = settings?.aiProvider || config.ai.defaultProvider || 'gemini';
     let generated = null;
 
-    if (preferredProvider === 'openai' && config.ai.openaiApiKey) {
+    if (preferredProvider === 'openai' && hasValidOpenAIKey()) {
       generated = await this.generateWithOpenAI({ systemPrompt, history, userText: cleanText });
       if (!generated) {
         generated = await this.generateWithGemini({ systemPrompt, history, userText: cleanText });
       }
     } else {
       generated = await this.generateWithGemini({ systemPrompt, history, userText: cleanText });
-      if (!generated && config.ai.openaiApiKey) {
+      if (!generated && hasValidOpenAIKey()) {
         generated = await this.generateWithOpenAI({ systemPrompt, history, userText: cleanText });
       }
     }
